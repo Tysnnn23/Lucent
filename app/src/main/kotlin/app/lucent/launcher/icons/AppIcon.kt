@@ -3,6 +3,7 @@ package app.lucent.launcher.icons
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -20,6 +21,10 @@ import app.lucent.launcher.apps.AppEntry
 import app.lucent.launcher.apps.AppSource
 import kotlin.math.roundToInt
 
+/** An icon ready to draw, with the colour it shows at its edge. */
+@Immutable
+class RenderedIcon(val image: ImageBitmap, val color: Color)
+
 val LocalAppRepository = staticCompositionLocalOf<AppSource> {
     error("No AppSource provided")
 }
@@ -34,8 +39,10 @@ fun AppIcon(app: AppEntry, size: Dp, modifier: Modifier = Modifier) {
     val repository = LocalAppRepository.current
     val density = LocalDensity.current
     val sizePx = with(density) { size.roundToPx() }
-    val bitmap by produceState<ImageBitmap?>(initialValue = null, app.key, sizePx) {
-        value = repository.icon(app, sizePx, density)
+    // Icons are rendered ahead of time, so the cache normally answers at once and no frame
+    // ever shows the placeholder.
+    val bitmap by produceState(initialValue = repository.cachedIcon(app, sizePx)?.image, app.key, sizePx) {
+        value = repository.icon(app, sizePx, density)?.image
     }
     val shape = remember(size) { IconShape.shape(size) }
 

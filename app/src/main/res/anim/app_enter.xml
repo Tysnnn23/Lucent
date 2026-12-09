@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The opening app fades in over Lucent's own growing card (see LaunchCard). Window
+     transitions belong to the system and can only be described this way: a fixed fade. -->
+<alpha xmlns:android="http://schemas.android.com/apk/res/android"
+    android:duration="170"
+    android:fromAlpha="0"
+    android:interpolator="@android:interpolator/fast_out_slow_in"
+    android:startOffset="110"
+    android:toAlpha="1" />

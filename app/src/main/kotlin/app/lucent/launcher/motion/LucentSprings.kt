@@ -34,6 +34,10 @@ object LucentSprings {
     fun <T> snappy(visibilityThreshold: T? = null): SpringSpec<T> =
         of(SNAPPY_RESPONSE, SNAPPY_DAMPING, visibilityThreshold)
 
+    /** An app opening out of its icon: brisk, with the faintest settle at full size. */
+    fun <T> launch(visibilityThreshold: T? = null): SpringSpec<T> =
+        of(LAUNCH_RESPONSE, LAUNCH_DAMPING, visibilityThreshold)
+
     /** A page landing after a swipe: quick, and without overshoot so pages never wobble. */
     fun <T> page(visibilityThreshold: T? = null): SpringSpec<T> = of(PAGE_RESPONSE, PAGE_DAMPING, visibilityThreshold)
 
@@ -48,6 +52,8 @@ object LucentSprings {
     const val DEFAULT_DAMPING = 0.82f
     const val SNAPPY_RESPONSE = 0.28f
     const val SNAPPY_DAMPING = 0.86f
+    const val LAUNCH_RESPONSE = 0.34f
+    const val LAUNCH_DAMPING = 0.9f
     const val PAGE_RESPONSE = 0.36f
     const val PAGE_DAMPING = 1f
     const val PRESS_RESPONSE = 0.20f

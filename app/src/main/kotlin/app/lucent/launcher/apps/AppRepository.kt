@@ -15,10 +15,12 @@ import android.os.UserHandle
 import android.provider.MediaStore
 import android.util.LruCache
 import android.view.View
-import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.unit.Density
+import app.lucent.launcher.R
 import app.lucent.launcher.icons.IconRenderer
+import app.lucent.launcher.icons.RenderedIcon
 import java.text.Collator
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
@@ -34,12 +36,15 @@ interface AppSource {
     /** Emits whenever apps are installed, removed, updated or become (un)available. */
     val changes: Flow<Unit>
 
-    /** Masked icon bitmap of [sizePx] pixels, or null when the app has gone away. */
-    suspend fun icon(app: AppEntry, sizePx: Int, density: Density): ImageBitmap?
+    /** Icon of [sizePx] pixels in Lucent's silhouette, or null when the app has gone away. */
+    suspend fun icon(app: AppEntry, sizePx: Int, density: Density): RenderedIcon?
+
+    /** The icon if it has already been rendered; never blocks. */
+    fun cachedIcon(app: AppEntry, sizePx: Int): RenderedIcon?
 
     /**
-     * Starts [app]. When [sourceBounds] (in window coordinates of [view]) is given, the new
-     * window grows out of that rectangle.
+     * Starts [app], fading its window in so that the caller can animate the opening itself.
+     * [sourceBounds] (in window coordinates of [view]) tells the system where it came from.
      */
     fun launch(app: AppEntry, view: View, sourceBounds: Rect?): Boolean
 
@@ -53,7 +58,7 @@ interface AppSource {
  */
 class AppRepository(private val context: Context) : AppSource {
     private val launcherApps = context.getSystemService(LauncherApps::class.java)
-    private val icons = LruCache<String, ImageBitmap>(ICON_CACHE_ENTRIES)
+    private val icons = LruCache<String, RenderedIcon>(ICON_CACHE_ENTRIES)
 
     override suspend fun loadApps(): List<AppEntry> = withContext(Dispatchers.IO) {
         val collator = Collator.getInstance().apply { strength = Collator.SECONDARY }
@@ -93,36 +98,32 @@ class AppRepository(private val context: Context) : AppSource {
      * Rendered off the main thread and cached. The bitmap is handed to the GPU straight away,
      * so the first frame that shows a page of new icons has no textures left to upload.
      */
-    override suspend fun icon(app: AppEntry, sizePx: Int, density: Density): ImageBitmap? {
-        val cacheKey = "${app.key}/$sizePx"
+    override suspend fun icon(app: AppEntry, sizePx: Int, density: Density): RenderedIcon? {
+        val cacheKey = cacheKey(app, sizePx)
         icons.get(cacheKey)?.let { return it }
         return withContext(Dispatchers.Default) {
             runCatching {
                 val info = launcherApps.resolveActivity(Intent().setComponent(app.component), app.user)
                     ?: return@runCatching null
                 val drawable = info.getIcon(context.resources.displayMetrics.densityDpi)
-                val software = IconRenderer.render(drawable, sizePx, density)
+                val rendered = IconRenderer.render(drawable, sizePx, density)
+                val software = rendered.bitmap
                 val hardware = software.copy(Bitmap.Config.HARDWARE, false)
                 if (hardware != null) software.recycle()
-                (hardware ?: software).asImageBitmap()
+                RenderedIcon((hardware ?: software).asImageBitmap(), Color(rendered.color))
             }.getOrNull()?.also { icons.put(cacheKey, it) }
         }
     }
 
+    override fun cachedIcon(app: AppEntry, sizePx: Int): RenderedIcon? = icons.get(cacheKey(app, sizePx))
+
+    private fun cacheKey(app: AppEntry, sizePx: Int) = "${app.key}/$sizePx"
+
     override fun launch(app: AppEntry, view: View, sourceBounds: Rect?): Boolean {
-        // The closest a launcher without system privileges gets to "the app grows out of its
-        // icon": the system scales the new window up from the icon's rectangle.
-        val options = if (sourceBounds != null && !sourceBounds.isEmpty) {
-            ActivityOptions.makeScaleUpAnimation(
-                view,
-                sourceBounds.left,
-                sourceBounds.top,
-                sourceBounds.width(),
-                sourceBounds.height(),
-            )
-        } else {
-            ActivityOptions.makeBasic()
-        }
+        // A launcher without system privileges cannot animate another app's window itself.
+        // The home screen plays the opening (a card growing out of the icon) and the window
+        // is asked only to fade in over it.
+        val options = ActivityOptions.makeCustomAnimation(view.context, R.anim.app_enter, R.anim.home_hold)
         return runCatching {
             launcherApps.startMainActivity(app.component, app.user, sourceBounds, options.toBundle())
         }.isSuccess

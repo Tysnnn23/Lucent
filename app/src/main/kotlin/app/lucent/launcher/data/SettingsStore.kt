@@ -18,7 +18,8 @@ import kotlinx.coroutines.flow.map
 data class LucentSettings(
     val glass: GlassSettings = GlassSettings(),
     val wallpaper: Wallpaper = Wallpaper.Default,
-    val showFrameMeter: Boolean = true,
+    /** A diagnostic overlay; off unless asked for. */
+    val showFrameMeter: Boolean = false,
     /** The user answered "not now" to becoming the home screen; do not ask again unprompted. */
     val homePromptDismissed: Boolean = false,
 )
@@ -39,7 +40,7 @@ class SettingsStore(context: Context) {
                     ?: QualityMode.Auto,
             ),
             wallpaper = Wallpaper.fromId(prefs[Keys.WALLPAPER]),
-            showFrameMeter = prefs[Keys.SHOW_FRAME_METER] ?: true,
+            showFrameMeter = prefs[Keys.SHOW_FRAME_METER] ?: false,
             homePromptDismissed = prefs[Keys.HOME_PROMPT_DISMISSED] ?: false,
         )
     }
@@ -60,7 +61,7 @@ class SettingsStore(context: Context) {
         val REDUCE_TRANSPARENCY = booleanPreferencesKey("glass_reduce_transparency")
         val QUALITY_MODE = stringPreferencesKey("glass_quality_mode")
         val WALLPAPER = stringPreferencesKey("wallpaper")
-        val SHOW_FRAME_METER = booleanPreferencesKey("show_frame_meter")
+        val SHOW_FRAME_METER = booleanPreferencesKey("frame_meter")
         val HOME_PROMPT_DISMISSED = booleanPreferencesKey("home_prompt_dismissed")
     }
 }

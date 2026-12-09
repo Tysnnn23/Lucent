@@ -6,12 +6,13 @@ import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.ColorDrawable
 import android.os.Process
 import android.view.View
-import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.unit.Density
 import app.lucent.launcher.apps.AppEntry
 import app.lucent.launcher.apps.AppSource
 import app.lucent.launcher.icons.IconRenderer
+import app.lucent.launcher.icons.RenderedIcon
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 
@@ -31,12 +32,18 @@ class FakeLucentApp : LucentApp() {
             AppEntry(ComponentName("fake.app$index", "fake.app$index.Main"), Process.myUserHandle(), name)
         }
 
-        override suspend fun icon(app: AppEntry, sizePx: Int, density: Density): ImageBitmap {
-            val hue = (app.packageName.hashCode().mod(360)).toFloat()
-            val color = android.graphics.Color.HSVToColor(floatArrayOf(hue, 0.62f, 0.92f))
-            val drawable = AdaptiveIconDrawable(ColorDrawable(color), ColorDrawable(0x33FFFFFF))
-            return IconRenderer.render(drawable, sizePx, density).asImageBitmap()
-        }
+        private val icons = HashMap<String, RenderedIcon>()
+
+        override suspend fun icon(app: AppEntry, sizePx: Int, density: Density): RenderedIcon =
+            icons.getOrPut("${app.key}/$sizePx") {
+                val hue = (app.packageName.hashCode().mod(360)).toFloat()
+                val color = android.graphics.Color.HSVToColor(floatArrayOf(hue, 0.62f, 0.92f))
+                val drawable = AdaptiveIconDrawable(ColorDrawable(color), ColorDrawable(0x33FFFFFF))
+                val rendered = IconRenderer.render(drawable, sizePx, density)
+                RenderedIcon(rendered.bitmap.asImageBitmap(), Color(rendered.color))
+            }
+
+        override fun cachedIcon(app: AppEntry, sizePx: Int): RenderedIcon? = icons["${app.key}/$sizePx"]
 
         override fun launch(app: AppEntry, view: View, sourceBounds: Rect?): Boolean {
             launched += app

@@ -7,6 +7,7 @@ import android.graphics.Color
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.PixelCopy
 import androidx.test.core.app.ActivityScenario
@@ -79,6 +80,27 @@ class LaunchSmokeTest {
         )
     }
 
+    /** Holds a finger still long enough to be a long press. The timeout runs on the real clock. */
+    private fun longPress(activity: MainActivity, x: Float, y: Float) {
+        val down = SystemClock.uptimeMillis()
+        val view = activity.window.decorView
+        view.dispatchTouchEvent(MotionEvent.obtain(down, down, MotionEvent.ACTION_DOWN, x, y, 0))
+        // The timeout is made of several real-clock waits, each resumed on the looper.
+        repeat(12) {
+            Thread.sleep(70)
+            pump(20)
+        }
+        view.dispatchTouchEvent(MotionEvent.obtain(down, down + 900, MotionEvent.ACTION_UP, x, y, 0))
+    }
+
+    private fun type(activity: MainActivity, vararg keyCodes: Int) {
+        for (code in keyCodes) {
+            activity.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))
+            activity.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))
+            pump(60)
+        }
+    }
+
     private fun swipe(activity: MainActivity, fromX: Float, toX: Float, y: Float, steps: Int = 8) {
         val down = SystemClock.uptimeMillis()
         val view = activity.window.decorView
@@ -121,10 +143,10 @@ class LaunchSmokeTest {
                 tap(activity, 60f * density, height - 56f * density)
                 pump(200)
                 assertEquals("dock tap must launch exactly one app", 1, launched.size)
-                // The screen dives towards the icon; the test's app never takes the screen,
-                // so after the grace period it must surface again exactly where it was.
+                // A card grows out of the icon; the test's app never takes the screen, so
+                // after the grace period the card must shrink back and leave no trace.
                 val diving = capture(activity, "launch-dive")
-                assertTrue("the home screen must zoom on launch", difference(home, diving, 0, height) > 0.1f)
+                assertTrue("the opening must be visible", difference(home, diving, 0, height) > 0.1f)
                 // The grace period runs on the real clock, not on the test's looper clock.
                 Thread.sleep(1400)
                 pump(3000)
@@ -132,7 +154,7 @@ class LaunchSmokeTest {
                 assertTrue("the home screen must come back", difference(home, surfaced, 0, height) < 0.01f)
 
                 // The folder sits in the second row, second column.
-                tap(activity, 156f * density, 193f * density)
+                tap(activity, 156f * density, 160f * density)
                 pump(120)
                 capture(activity, "folder-opening")
                 pump(1500)
@@ -158,12 +180,14 @@ class LaunchSmokeTest {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
                 val density = activity.resources.displayMetrics.density
-                val width = activity.window.decorView.width
                 pump()
-                // Settings button: top-right corner.
-                tap(activity, width - 36f * density, 28f * density)
+                val before = capture(activity, "panel-closed")
+                // A long press on empty space, here the gap between two columns of icons.
+                longPress(activity, 109f * density, 420f * density)
                 pump(1500)
-                capture(activity, "panel")
+                val panel = capture(activity, "panel")
+                val height = activity.window.decorView.height
+                assertTrue("a long press must open the settings", difference(before, panel, 0, height / 2) > 0.3f)
             }
         }
     }
@@ -193,6 +217,61 @@ class LaunchSmokeTest {
                 assertTrue("swiping back must restore the page", difference(first, back, gridTop, gridBottom) < 0.01f)
             }
         }
+    }
+
+    @Test
+    fun `search opens from the pill and from a pull, and finds apps as they are typed`() {
+        seedSettings(Wallpaper.Procedural(ShaderWallpaper.Aurora))
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val density = activity.resources.displayMetrics.density
+                val height = activity.window.decorView.height
+                val launched = FakeLucentApp.launched.apply { clear() }
+                pump(1500)
+                val home = capture(activity, "search-closed")
+
+                // The pill above the dock.
+                tap(activity, 204f * density, height - 122f * density)
+                pump(1500)
+                val suggestions = capture(activity, "search-suggestions")
+                assertTrue("the pill must open search", difference(home, suggestions, 0, height) > 0.3f)
+
+                // "me" matches Messages and Météo first.
+                type(activity, KeyEvent.KEYCODE_M, KeyEvent.KEYCODE_E)
+                pump(600)
+                val results = capture(activity, "search-results")
+                assertTrue("typing must change the results", difference(suggestions, results, 0, height / 3) > 0.02f)
+
+                // The first result launches and search closes behind it.
+                tap(activity, 62f * density, 80f * density)
+                pump(300)
+                assertEquals("a result must launch its app", 1, launched.size)
+                assertEquals("and it must be the best match", "Météo", launched.single().label)
+                Thread.sleep(1400)
+                pump(3000)
+                val closed = capture(activity, "search-after-launch")
+                assertTrue("search must be gone afterwards", difference(home, closed, 0, height) < 0.01f)
+
+                // Pulling the home screen down opens it too.
+                swipeDown(activity, x = 109f * density, fromY = 300f * density, toY = 560f * density)
+                pump(1500)
+                val pulled = capture(activity, "search-pulled")
+                assertTrue("a pull must open search", difference(home, pulled, 0, height) > 0.3f)
+            }
+        }
+    }
+
+    private fun swipeDown(activity: MainActivity, x: Float, fromY: Float, toY: Float, steps: Int = 8) {
+        val down = SystemClock.uptimeMillis()
+        val view = activity.window.decorView
+        view.dispatchTouchEvent(MotionEvent.obtain(down, down, MotionEvent.ACTION_DOWN, x, fromY, 0))
+        for (step in 1..steps) {
+            pump(16)
+            val y = fromY + (toY - fromY) * step / steps
+            view.dispatchTouchEvent(MotionEvent.obtain(down, down + 16L * step, MotionEvent.ACTION_MOVE, x, y, 0))
+        }
+        pump(16)
+        view.dispatchTouchEvent(MotionEvent.obtain(down, down + 16L * (steps + 1), MotionEvent.ACTION_UP, x, toY, 0))
     }
 
     @Test

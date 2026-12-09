@@ -37,4 +37,10 @@
     <string name="default_home_row">Écran d\'accueil par défaut</string>
     <string name="default_home_active">Lucent est l\'écran d\'accueil</string>
     <string name="page_indicator">Page %1$d sur %2$d</string>
+
+    <string name="search">Recherche</string>
+    <string name="search_suggestions">Suggestions</string>
+    <string name="search_apps">Applications</string>
+    <string name="search_empty">Aucune application trouvée</string>
+    <string name="search_clear">Effacer</string>
 </resources>

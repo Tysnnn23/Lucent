@@ -98,43 +98,6 @@ internal fun FrameMeter(report: FrameReport, modifier: Modifier = Modifier) {
 }
 
 @Composable
-internal fun SettingsButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val glass = LocalGlass.current
-    val description = stringResource(R.string.glass_settings)
-    Box(
-        modifier
-            .semantics { contentDescription = description }
-            .pressable(onClick = onClick)
-            .size(44.dp)
-            .glass(shape = { ButtonShape }, role = GlassRole.Thin)
-            .drawBehind {
-                val glyph = if (glass.prefersLightContent(GlassRole.Thin)) Color.White else GlyphDark
-                // "Sliders" glyph: three tracks, each with a knob at a different position.
-                val left = size.width * 0.3f
-                val right = size.width * 0.7f
-                KnobPositions.forEachIndexed { index, knob ->
-                    val y = size.height * (0.34f + 0.16f * index)
-                    drawLine(
-                        color = glyph,
-                        start = Offset(left, y),
-                        end = Offset(right, y),
-                        strokeWidth = 1.8.dp.toPx(),
-                        cap = StrokeCap.Round,
-                    )
-                    drawCircle(
-                        color = glyph,
-                        radius = 2.6.dp.toPx(),
-                        center = Offset(lerp(left, right, knob), y),
-                    )
-                }
-            },
-    )
-}
-
-private val KnobPositions = floatArrayOf(0.68f, 0.32f, 0.56f)
-private val GlyphDark = Color(0xFF101014)
-
-@Composable
 internal fun ControlPanel(
     progress: SpringValue,
     settings: LucentSettings,
@@ -156,16 +119,16 @@ internal fun ControlPanel(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .statusBarsPadding()
-                .padding(start = 12.dp, end = 12.dp, top = 58.dp)
+                .padding(start = 12.dp, end = 12.dp, top = 10.dp)
                 .fillMaxWidth()
                 .glass(
                     shape = { PanelShape },
                     role = GlassRole.Thick,
-                    // Grows out of the settings button in the top-right corner.
+                    // Comes down from the top edge.
                     layerBlock = {
                         val p = progress.value
-                        val scale = lerp(0.6f, 1f, p)
-                        transformOrigin = TransformOrigin(0.93f, 0f)
+                        val scale = lerp(0.86f, 1f, p)
+                        transformOrigin = TransformOrigin(0.5f, 0f)
                         scaleX = scale
                         scaleY = scale
                         alpha = p.coerceIn(0f, 1f)

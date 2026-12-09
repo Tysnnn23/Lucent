@@ -110,7 +110,11 @@ class MainActivity : ComponentActivity() {
                 .filter { it.physicalWidth == current.physicalWidth && it.physicalHeight == current.physicalHeight }
                 .maxByOrNull { it.refreshRate }
                 ?: return
-            window.attributes = window.attributes.apply { preferredDisplayModeId = fastest.modeId }
+            window.attributes = window.attributes.apply {
+                preferredDisplayModeId = fastest.modeId
+                // Asked both ways: some skins honour only one of the two hints.
+                preferredRefreshRate = fastest.refreshRate
+            }
         }
     }
 

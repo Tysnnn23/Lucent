@@ -1,26 +1,34 @@
 package app.lucent.launcher.home
 
 import android.app.Application
+import android.graphics.Rect
 import android.net.Uri
+import android.view.View
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.lucent.launcher.LucentApp
 import app.lucent.launcher.apps.AppEntry
+import app.lucent.launcher.apps.AppSearch
 import app.lucent.launcher.apps.AppSource
+import app.lucent.launcher.apps.suggestedApps
 import app.lucent.launcher.data.LucentSettings
 import app.lucent.launcher.data.SettingsStore
+import app.lucent.launcher.data.UsageStore
 import app.lucent.launcher.wallpaper.Wallpaper
 import app.lucent.launcher.wallpaper.WallpaperStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -38,6 +46,14 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     private val mutableLayout = MutableStateFlow(HomeLayout())
     val layout: StateFlow<HomeLayout> = mutableLayout.asStateFlow()
+
+    private val usage = UsageStore(application)
+    private val searchIndex = MutableStateFlow(AppSearch(emptyList()))
+
+    /** Offered by search before anything is typed. */
+    val suggestions: StateFlow<List<AppEntry>> = combine(mutableLayout, usage.launchCounts) { layout, counts ->
+        suggestedApps(layout.apps, counts)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     private val mutableWallpaperImage = MutableStateFlow<ImageBitmap?>(null)
     val wallpaperImage: StateFlow<ImageBitmap?> = mutableWallpaperImage.asStateFlow()
@@ -72,8 +88,20 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val apps = repository.loadApps()
             val dock = withContext(Dispatchers.Default) { repository.defaultDock(apps) }
-            mutableLayout.value = defaultHomeLayout(apps, dock)
+            val layout = defaultHomeLayout(apps, dock)
+            mutableLayout.value = layout
+            searchIndex.value = AppSearch(layout.apps)
         }
+    }
+
+    /** Apps matching [query], best first. Cheap enough to call on every keystroke. */
+    fun search(query: String): List<AppEntry> = searchIndex.value.search(query)
+
+    /** Starts [app] and remembers that it was opened, for search suggestions. */
+    fun launch(app: AppEntry, view: View, sourceBounds: Rect?): Boolean {
+        val started = repository.launch(app, view, sourceBounds)
+        if (started) viewModelScope.launch { usage.recordLaunch(app.key) }
+        return started
     }
 
     fun importWallpaper(uri: Uri) {
