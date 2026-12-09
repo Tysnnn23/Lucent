@@ -34,6 +34,13 @@
     <string name="grid_icons_medium">Medium</string>
     <string name="grid_icons_large">Large</string>
     <string name="grid_labels">Names under icons</string>
+    <string name="icons_title">Icons</string>
+    <string name="icons_light">Light</string>
+    <string name="icons_dark">Dark</string>
+    <string name="icons_tinted">Tinted</string>
+    <string name="icons_pack">Icon pack</string>
+    <string name="icons_pack_none">None (the apps\' own icons)</string>
+    <string name="icons_pack_none_installed">No icon pack is installed on this phone.</string>
     <string name="motion_title">Motion</string>
     <string name="motion_parallax">Wallpaper drifts with pages</string>
     <string name="motion_tilt_reflections">Reflections follow tilt</string>

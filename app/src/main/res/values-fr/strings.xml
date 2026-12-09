@@ -32,6 +32,13 @@
     <string name="grid_icons_medium">Moyennes</string>
     <string name="grid_icons_large">Grandes</string>
     <string name="grid_labels">Noms sous les icônes</string>
+    <string name="icons_title">Icônes</string>
+    <string name="icons_light">Claires</string>
+    <string name="icons_dark">Sombres</string>
+    <string name="icons_tinted">Teintées</string>
+    <string name="icons_pack">Pack d\'icônes</string>
+    <string name="icons_pack_none">Aucun (icônes des apps)</string>
+    <string name="icons_pack_none_installed">Aucun pack d\'icônes n\'est installé sur ce téléphone.</string>
     <string name="motion_title">Mouvement</string>
     <string name="motion_parallax">Le fond glisse avec les pages</string>
     <string name="motion_tilt_reflections">Reflets selon l\'inclinaison</string>

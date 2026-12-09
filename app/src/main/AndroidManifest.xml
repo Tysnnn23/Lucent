@@ -22,6 +22,14 @@
         <intent>
             <action android:name="android.media.action.IMAGE_CAPTURE" />
         </intent>
+        <!-- Icon packs announce themselves with these two actions. Seeing them is what lets
+             Lucent list the packs installed and read their pictures. -->
+        <intent>
+            <action android:name="org.adw.launcher.THEMES" />
+        </intent>
+        <intent>
+            <action android:name="com.novalauncher.THEME" />
+        </intent>
     </queries>
 
     <!-- Lets the "uninstall" action of an icon's menu open the system's own confirmation. -->

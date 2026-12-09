@@ -12,7 +12,9 @@ import androidx.compose.ui.unit.Density
 import app.lucent.launcher.apps.AppEntry
 import app.lucent.launcher.apps.AppShortcut
 import app.lucent.launcher.apps.AppSource
+import app.lucent.launcher.icons.IconPackInfo
 import app.lucent.launcher.icons.IconRenderer
+import app.lucent.launcher.icons.IconStyle
 import app.lucent.launcher.icons.RenderedIcon
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
@@ -35,16 +37,19 @@ class FakeLucentApp : LucentApp() {
 
         private val icons = HashMap<String, RenderedIcon>()
 
-        override suspend fun icon(app: AppEntry, sizePx: Int, density: Density): RenderedIcon =
-            icons.getOrPut("${app.key}/$sizePx") {
+        override suspend fun icon(app: AppEntry, sizePx: Int, density: Density, style: IconStyle): RenderedIcon =
+            icons.getOrPut("${app.key}/$sizePx/${style.cacheKey}") {
                 val hue = (app.packageName.hashCode().mod(360)).toFloat()
                 val color = android.graphics.Color.HSVToColor(floatArrayOf(hue, 0.62f, 0.92f))
                 val drawable = AdaptiveIconDrawable(ColorDrawable(color), ColorDrawable(0x33FFFFFF))
-                val rendered = IconRenderer.render(drawable, sizePx, density)
+                val rendered = IconRenderer.render(drawable, sizePx, density, style)
                 RenderedIcon(rendered.bitmap.asImageBitmap(), Color(rendered.color))
             }
 
-        override fun cachedIcon(app: AppEntry, sizePx: Int): RenderedIcon? = icons["${app.key}/$sizePx"]
+        override fun cachedIcon(app: AppEntry, sizePx: Int, style: IconStyle): RenderedIcon? =
+            icons["${app.key}/$sizePx/${style.cacheKey}"]
+
+        override suspend fun iconPacks(): List<IconPackInfo> = iconPacks
 
         override fun launch(app: AppEntry, view: View, sourceBounds: Rect?): Boolean {
             launched += app
@@ -81,6 +86,7 @@ class FakeLucentApp : LucentApp() {
          * test in the same JVM may be served by the first test's application instance.
          */
         val launched = mutableListOf<AppEntry>()
+        var iconPacks = emptyList<IconPackInfo>()
         val shortcutsLaunched = mutableListOf<String>()
         val infoShown = mutableListOf<AppEntry>()
         val uninstallRequested = mutableListOf<AppEntry>()

@@ -24,6 +24,10 @@ import app.lucent.launcher.glass.GlassSettings
 import app.lucent.launcher.glass.QualityMode
 import app.lucent.launcher.home.StoredItem
 import app.lucent.launcher.home.StoredLayout
+import app.lucent.launcher.icons.IconMode
+import app.lucent.launcher.icons.IconPackInfo
+import app.lucent.launcher.icons.IconStyle
+import app.lucent.launcher.icons.IconTone
 import app.lucent.launcher.wallpaper.ShaderWallpaper
 import app.lucent.launcher.wallpaper.Wallpaper
 import java.io.File
@@ -120,6 +124,7 @@ class LaunchSmokeTest {
         folder: Boolean = false,
         parallax: Boolean = true,
         grid: GridSettings = GridSettings(),
+        icons: IconStyle = IconStyle(),
     ) = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val settings = LucentSettings(
@@ -127,6 +132,7 @@ class LaunchSmokeTest {
             wallpaper = wallpaper,
             motion = MotionSettings(parallax = parallax),
             grid = grid,
+            icons = icons,
             homePromptDismissed = homePromptDismissed,
         )
         // Stores outlive a test in this JVM, so every run states the arrangement it starts from:
@@ -676,6 +682,41 @@ class LaunchSmokeTest {
                 pump(200)
                 assertEquals(listOf(appKey(8)), launched.map { it.key })
             }
+        }
+    }
+
+    @Test
+    fun `icons take the look that was chosen, and the settings offer the packs installed`() {
+        seedSettings(Wallpaper.Procedural(ShaderWallpaper.Abyss), icons = IconStyle(IconMode.Tinted, tintHue = 150f))
+        FakeLucentApp.iconPacks = listOf(IconPackInfo("pack.one", "Contours"), IconPackInfo("pack.two", "Pastel"))
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                scenario.onActivity { activity ->
+                    deliverFramesOnTheClock()
+                    val density = activity.resources.displayMetrics.density
+                    val height = activity.window.decorView.height
+                    val width = activity.window.decorView.width
+                    pump(1500)
+                    val shot = capture(activity, "icons-tinted")
+                    // Every app's icon, whatever its own colour, is now drawn in the tint.
+                    val cell = (width - 28f * density) / 4f
+                    for (column in 0 until 4) {
+                        val pixel = shot.getPixel(
+                            (14f * density + cell * (column + 0.5f)).toInt(),
+                            (52f * density).toInt(),
+                        )
+                        assertEquals("tint of the icon in column $column", 150f, IconTone.toHsv(pixel).first, 12f)
+                    }
+
+                    longPress(activity, 109f * density, 420f * density)
+                    pump(1500)
+                    tap(activity, 52f * density, height - 122f * density)
+                    pump(1500)
+                    capture(activity, "panel-icons")
+                }
+            }
+        } finally {
+            FakeLucentApp.iconPacks = emptyList()
         }
     }
 

@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.StrokeCap
@@ -49,7 +50,11 @@ import app.lucent.launcher.glass.GlassRole
 import app.lucent.launcher.glass.LocalGlass
 import app.lucent.launcher.glass.QualityMode
 import app.lucent.launcher.glass.glass
+import app.lucent.launcher.icons.IconMode
+import app.lucent.launcher.icons.IconPackInfo
 import app.lucent.launcher.icons.IconShape
+import app.lucent.launcher.icons.IconStyle
+import app.lucent.launcher.icons.IconTone
 import app.lucent.launcher.motion.SpringValue
 import app.lucent.launcher.motion.pressable
 import app.lucent.launcher.ui.LocalLucentColors
@@ -117,6 +122,7 @@ internal fun ControlPanel(
     stress: Boolean,
     isDefaultHome: Boolean,
     tiltAvailable: Boolean,
+    iconPacks: List<IconPackInfo>,
     onSettings: ((LucentSettings) -> LucentSettings) -> Unit,
     onStress: (Boolean) -> Unit,
     onPickPhoto: () -> Unit,
@@ -246,6 +252,48 @@ internal fun ControlPanel(
                 )
             }
 
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                BasicText(stringResource(R.string.icons_title), style = body)
+                LucentSegmented(
+                    options = listOf(
+                        stringResource(R.string.icons_light),
+                        stringResource(R.string.icons_dark),
+                        stringResource(R.string.icons_tinted),
+                    ),
+                    selectedIndex = settings.icons.mode.ordinal,
+                    onSelect = { index ->
+                        onSettings { it.copy(icons = it.icons.copy(mode = IconMode.entries[index])) }
+                    },
+                )
+                if (settings.icons.mode == IconMode.Tinted) {
+                    LucentSlider(
+                        value = settings.icons.tintHue / HUE_SPAN,
+                        onValueChange = { value ->
+                            onSettings { it.copy(icons = it.icons.copy(tintHue = IconStyle.snapHue(value * HUE_SPAN))) }
+                        },
+                    )
+                    HueStrip()
+                }
+                BasicText(stringResource(R.string.icons_pack), style = caption)
+                if (iconPacks.isEmpty()) {
+                    // Said plainly instead of showing a list with nothing to choose.
+                    BasicText(stringResource(R.string.icons_pack_none_installed), style = caption)
+                } else {
+                    ChoiceRow(
+                        label = stringResource(R.string.icons_pack_none),
+                        selected = settings.icons.pack == null,
+                        onClick = { onSettings { it.copy(icons = it.icons.copy(pack = null)) } },
+                    )
+                    iconPacks.forEach { pack ->
+                        ChoiceRow(
+                            label = pack.label,
+                            selected = settings.icons.pack == pack.packageName,
+                            onClick = { onSettings { it.copy(icons = it.icons.copy(pack = pack.packageName)) } },
+                        )
+                    }
+                }
+            }
+
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 BasicText(stringResource(R.string.motion_title), style = body)
                 SwitchRow(
@@ -361,6 +409,37 @@ internal fun DefaultHomePrompt(progress: SpringValue, onAccept: () -> Unit, onLa
         }
     }
 }
+
+/** One of several things of which exactly one is chosen. */
+@Composable
+private fun ChoiceRow(label: String, selected: Boolean, onClick: () -> Unit) {
+    val colors = LocalLucentColors.current
+    Row(
+        Modifier.fillMaxWidth().pressable(pressedScale = 0.98f, onClick = onClick).padding(vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        BasicText(label, style = LucentType.body.copy(color = colors.onGlass), modifier = Modifier.weight(1f))
+        Spacer(Modifier.size(12.dp))
+        Box(
+            Modifier.size(20.dp).drawBehind {
+                drawCircle(colors.onGlassMuted, style = Stroke(1.5.dp.toPx()))
+                if (selected) drawCircle(colors.accent, radius = size.minDimension / 2f - 4.dp.toPx())
+            },
+        )
+    }
+}
+
+/** The colours the tint slider above it runs through. */
+@Composable
+private fun HueStrip() {
+    val brush = remember {
+        Brush.horizontalGradient((0..HUE_STOPS).map { Color(IconTone.hsv(it * HUE_SPAN / HUE_STOPS, 0.7f, 0.95f)) })
+    }
+    Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp).size(6.dp).background(brush, CircleShape))
+}
+
+private const val HUE_SPAN = 360f
+private const val HUE_STOPS = 12
 
 @Composable
 private fun SwitchRow(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {

@@ -29,6 +29,9 @@ val LocalAppRepository = staticCompositionLocalOf<AppSource> {
     error("No AppSource provided")
 }
 
+/** The look every icon below is drawn in. */
+val LocalIconStyle = staticCompositionLocalOf { IconStyle() }
+
 /**
  * An app icon in Lucent's silhouette. The bitmap (mask and specular rim included, see
  * [IconRenderer]) arrives asynchronously; until then a neutral placeholder of the same shape
@@ -41,8 +44,15 @@ fun AppIcon(app: AppEntry, size: Dp, modifier: Modifier = Modifier) {
     val sizePx = with(density) { size.roundToPx() }
     // Icons are rendered ahead of time, so the cache normally answers at once and no frame
     // ever shows the placeholder.
-    val bitmap by produceState(initialValue = repository.cachedIcon(app, sizePx)?.image, app.key, sizePx) {
-        value = repository.icon(app, sizePx, density)?.image
+    val style = LocalIconStyle.current
+    // When the look changes the icon in the old look stays until the new one is ready.
+    val bitmap by produceState(
+        initialValue = repository.cachedIcon(app, sizePx, style)?.image,
+        app.key,
+        sizePx,
+        style,
+    ) {
+        value = repository.icon(app, sizePx, density, style)?.image
     }
     val shape = remember(size) { IconShape.shape(size) }
 

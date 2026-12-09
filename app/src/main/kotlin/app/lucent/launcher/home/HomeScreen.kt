@@ -69,8 +69,10 @@ import app.lucent.launcher.glass.GlassQuality
 import app.lucent.launcher.glass.ProvideGlass
 import app.lucent.launcher.glass.rememberGlassEnvironment
 import app.lucent.launcher.icons.AppIcon
+import app.lucent.launcher.icons.IconPackInfo
 import app.lucent.launcher.icons.IconShape
 import app.lucent.launcher.icons.LocalAppRepository
+import app.lucent.launcher.icons.LocalIconStyle
 import app.lucent.launcher.motion.LucentSprings
 import app.lucent.launcher.motion.SpringValue
 import app.lucent.launcher.motion.TiltSensor
@@ -206,6 +208,7 @@ fun HomeScreen(
     val iconSize = settings.grid.iconSize.dp.dp
     val showLabels = settings.grid.showLabels
     val iconPx = with(density) { iconSize.roundToPx() }
+    val iconStyle = settings.icons
     var stress by rememberSaveable { mutableStateOf(false) }
     val wallpaperTime = remember { mutableFloatStateOf(0f) }
 
@@ -321,7 +324,7 @@ fun HomeScreen(
     // The opening is played here, by the home screen, on its own spring: a card in the icon's
     // colour grows out of the icon and the app fades in over it.
     val playOpening: (AppEntry, Rect?, Boolean) -> Unit = { app, bounds, inFolder ->
-        cardLaunch = CardLaunch(bounds, viewModel.repository.cachedIcon(app, iconPx), app.key, inFolder)
+        cardLaunch = CardLaunch(bounds, viewModel.repository.cachedIcon(app, iconPx, iconStyle), app.key, inFolder)
         divePivot = bounds?.center ?: Offset.Unspecified
         card.snapTo(0f)
         card.animateTo(1f, LucentSprings.launch())
@@ -451,8 +454,14 @@ fun HomeScreen(
 
     // Render every icon in the background as soon as the app list is known, so no page ever
     // has to wait for its icons the first time it is swiped in.
-    LaunchedEffect(layout, iconPx) {
-        layout.apps.forEach { viewModel.repository.icon(it, iconPx, density) }
+    LaunchedEffect(layout, iconPx, iconStyle) {
+        layout.apps.forEach { viewModel.repository.icon(it, iconPx, density, iconStyle) }
+    }
+
+    // Looked up when the panel opens: a pack may have been installed since the last time.
+    var iconPacks by remember { mutableStateOf(emptyList<IconPackInfo>()) }
+    LaunchedEffect(panelVisible) {
+        if (panelVisible) iconPacks = viewModel.repository.iconPacks()
     }
 
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -483,6 +492,7 @@ fun HomeScreen(
             LocalLucentColors provides if (dark) DarkLucentColors else LightLucentColors,
             LocalAppRepository provides viewModel.repository,
             LocalIconSize provides iconSize,
+            LocalIconStyle provides iconStyle,
         ) {
             BoxWithConstraints(Modifier.fillMaxSize().onSizeChanged { glass.rootSize = it }) {
                 val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -915,6 +925,7 @@ fun HomeScreen(
                         stress = stress,
                         isDefaultHome = defaultHome,
                         tiltAvailable = tiltSensor.available,
+                        iconPacks = iconPacks,
                         onSettings = viewModel::update,
                         onStress = { stress = it },
                         onPickPhoto = {

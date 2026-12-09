@@ -11,6 +11,8 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import app.lucent.launcher.glass.GlassSettings
 import app.lucent.launcher.glass.QualityMode
+import app.lucent.launcher.icons.IconMode
+import app.lucent.launcher.icons.IconStyle
 import app.lucent.launcher.wallpaper.Wallpaper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -23,6 +25,7 @@ data class LucentSettings(
     val wallpaper: Wallpaper = Wallpaper.Default,
     val motion: MotionSettings = MotionSettings(),
     val grid: GridSettings = GridSettings(),
+    val icons: IconStyle = IconStyle(),
     /** A diagnostic overlay; off unless asked for. */
     val showFrameMeter: Boolean = false,
     /** The user answered "not now" to becoming the home screen; do not ask again unprompted. */
@@ -81,6 +84,13 @@ class SettingsStore(context: Context) {
                     ?: IconScale.Medium,
                 showLabels = prefs[Keys.SHOW_LABELS] ?: true,
             ),
+            icons = IconStyle(
+                mode = prefs[Keys.ICON_MODE]
+                    ?.let { name -> IconMode.entries.firstOrNull { it.name == name } }
+                    ?: IconMode.Light,
+                tintHue = (prefs[Keys.ICON_TINT_HUE] ?: IconStyle.DEFAULT_TINT_HUE).coerceIn(0f, 360f),
+                pack = prefs[Keys.ICON_PACK]?.takeIf { it.isNotEmpty() },
+            ),
             motion = MotionSettings(
                 parallax = prefs[Keys.PARALLAX] ?: true,
                 tiltReflections = prefs[Keys.TILT_REFLECTIONS] ?: true,
@@ -101,6 +111,9 @@ class SettingsStore(context: Context) {
             prefs[Keys.GRID_COLUMNS] = settings.grid.columns
             prefs[Keys.ICON_SCALE] = settings.grid.iconSize.name
             prefs[Keys.SHOW_LABELS] = settings.grid.showLabels
+            prefs[Keys.ICON_MODE] = settings.icons.mode.name
+            prefs[Keys.ICON_TINT_HUE] = settings.icons.tintHue
+            prefs[Keys.ICON_PACK] = settings.icons.pack.orEmpty()
             prefs[Keys.PARALLAX] = settings.motion.parallax
             prefs[Keys.TILT_REFLECTIONS] = settings.motion.tiltReflections
             prefs[Keys.SHOW_FRAME_METER] = settings.showFrameMeter
@@ -117,6 +130,9 @@ class SettingsStore(context: Context) {
         val GRID_COLUMNS = intPreferencesKey("grid_columns")
         val ICON_SCALE = stringPreferencesKey("grid_icon_scale")
         val SHOW_LABELS = booleanPreferencesKey("grid_show_labels")
+        val ICON_MODE = stringPreferencesKey("icon_mode")
+        val ICON_TINT_HUE = floatPreferencesKey("icon_tint_hue")
+        val ICON_PACK = stringPreferencesKey("icon_pack")
         val PARALLAX = booleanPreferencesKey("motion_parallax")
         val TILT_REFLECTIONS = booleanPreferencesKey("motion_tilt_reflections")
         val SHOW_FRAME_METER = booleanPreferencesKey("frame_meter")

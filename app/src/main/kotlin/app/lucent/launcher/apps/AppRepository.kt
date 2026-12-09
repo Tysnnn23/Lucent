@@ -23,7 +23,11 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.unit.Density
 import androidx.core.graphics.drawable.toBitmap
 import app.lucent.launcher.R
+import app.lucent.launcher.icons.IconPack
+import app.lucent.launcher.icons.IconPackInfo
+import app.lucent.launcher.icons.IconPacks
 import app.lucent.launcher.icons.IconRenderer
+import app.lucent.launcher.icons.IconStyle
 import app.lucent.launcher.icons.RenderedIcon
 import java.text.Collator
 import kotlinx.coroutines.Dispatchers
@@ -40,11 +44,14 @@ interface AppSource {
     /** Emits whenever apps are installed, removed, updated or become (un)available. */
     val changes: Flow<Unit>
 
-    /** Icon of [sizePx] pixels in Lucent's silhouette, or null when the app has gone away. */
-    suspend fun icon(app: AppEntry, sizePx: Int, density: Density): RenderedIcon?
+    /** Icon of [sizePx] pixels in Lucent's silhouette and in [style], or null when the app has gone away. */
+    suspend fun icon(app: AppEntry, sizePx: Int, density: Density, style: IconStyle = IconStyle()): RenderedIcon?
 
     /** The icon if it has already been rendered; never blocks. */
-    fun cachedIcon(app: AppEntry, sizePx: Int): RenderedIcon?
+    fun cachedIcon(app: AppEntry, sizePx: Int, style: IconStyle = IconStyle()): RenderedIcon?
+
+    /** The icon packs installed on the phone. */
+    suspend fun iconPacks(): List<IconPackInfo> = emptyList()
 
     /**
      * Starts [app], fading its window in so that the caller can animate the opening itself.
@@ -90,6 +97,18 @@ class AppShortcut(val id: String, val label: String, val app: AppEntry, internal
 class AppRepository(private val context: Context) : AppSource {
     private val launcherApps = context.getSystemService(LauncherApps::class.java)
     private val icons = LruCache<String, RenderedIcon>(ICON_CACHE_ENTRIES)
+    private val packs = IconPacks(context)
+    private val packLock = Any()
+
+    /** The pack last asked for, read once: a pack's list runs to thousands of entries. */
+    private var loadedPack: Pair<String, IconPack?>? = null
+
+    private fun pack(packageName: String): IconPack? = synchronized(packLock) {
+        loadedPack?.takeIf { it.first == packageName }?.let { return it.second }
+        packs.load(packageName).also { loadedPack = packageName to it }
+    }
+
+    override suspend fun iconPacks(): List<IconPackInfo> = withContext(Dispatchers.IO) { packs.installed() }
 
     override suspend fun loadApps(): List<AppEntry> = withContext(Dispatchers.IO) {
         val collator = Collator.getInstance().apply { strength = Collator.SECONDARY }
@@ -104,8 +123,9 @@ class AppRepository(private val context: Context) : AppSource {
     override val changes: Flow<Unit> = callbackFlow {
         val callback = object : LauncherApps.Callback() {
             private fun changed() {
-                // Updated apps may ship a new icon.
+                // Updated apps may ship a new icon, and the change may be to the icon pack itself.
                 icons.evictAll()
+                synchronized(packLock) { loadedPack = null }
                 trySend(Unit)
             }
 
@@ -129,15 +149,17 @@ class AppRepository(private val context: Context) : AppSource {
      * Rendered off the main thread and cached. The bitmap is handed to the GPU straight away,
      * so the first frame that shows a page of new icons has no textures left to upload.
      */
-    override suspend fun icon(app: AppEntry, sizePx: Int, density: Density): RenderedIcon? {
-        val cacheKey = cacheKey(app, sizePx)
+    override suspend fun icon(app: AppEntry, sizePx: Int, density: Density, style: IconStyle): RenderedIcon? {
+        val cacheKey = cacheKey(app, sizePx, style)
         icons.get(cacheKey)?.let { return it }
         return withContext(Dispatchers.Default) {
             runCatching {
                 val info = launcherApps.resolveActivity(Intent().setComponent(app.component), app.user)
                     ?: return@runCatching null
-                val drawable = info.getIcon(context.resources.displayMetrics.densityDpi)
-                val rendered = IconRenderer.render(drawable, sizePx, density)
+                val dpi = context.resources.displayMetrics.densityDpi
+                // Apps the pack has no picture for keep their own, in the same silhouette.
+                val drawable = style.pack?.let { pack(it)?.drawable(app.component, dpi) } ?: info.getIcon(dpi)
+                val rendered = IconRenderer.render(drawable, sizePx, density, style)
                 val software = rendered.bitmap
                 val hardware = software.copy(Bitmap.Config.HARDWARE, false)
                 if (hardware != null) software.recycle()
@@ -146,9 +168,10 @@ class AppRepository(private val context: Context) : AppSource {
         }
     }
 
-    override fun cachedIcon(app: AppEntry, sizePx: Int): RenderedIcon? = icons.get(cacheKey(app, sizePx))
+    override fun cachedIcon(app: AppEntry, sizePx: Int, style: IconStyle): RenderedIcon? =
+        icons.get(cacheKey(app, sizePx, style))
 
-    private fun cacheKey(app: AppEntry, sizePx: Int) = "${app.key}/$sizePx"
+    private fun cacheKey(app: AppEntry, sizePx: Int, style: IconStyle) = "${app.key}/$sizePx/${style.cacheKey}"
 
     override fun launch(app: AppEntry, view: View, sourceBounds: Rect?): Boolean {
         // A launcher without system privileges cannot animate another app's window itself.
