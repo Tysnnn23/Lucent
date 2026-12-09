@@ -11,6 +11,8 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import app.lucent.launcher.glass.FrameMonitor
 import app.lucent.launcher.home.HomeScreen
 import app.lucent.launcher.home.HomeViewModel
@@ -19,7 +21,11 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 
 class MainActivity : ComponentActivity() {
-    private val viewModel: HomeViewModel by viewModels()
+    // Built with this activity's own application. The platform's default factory keeps the
+    // first application it ever saw, which is the same thing on a phone but not in tests.
+    private val viewModel: HomeViewModel by viewModels {
+        viewModelFactory { initializer { HomeViewModel(application) } }
+    }
     private lateinit var frameMonitor: FrameMonitor
 
     /** Emits when Home is pressed while Lucent is already in front. */

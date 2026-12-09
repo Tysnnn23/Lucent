@@ -20,10 +20,19 @@ import kotlinx.coroutines.withContext
 data class LucentSettings(
     val glass: GlassSettings = GlassSettings(),
     val wallpaper: Wallpaper = Wallpaper.Default,
+    val motion: MotionSettings = MotionSettings(),
     /** A diagnostic overlay; off unless asked for. */
     val showFrameMeter: Boolean = false,
     /** The user answered "not now" to becoming the home screen; do not ask again unprompted. */
     val homePromptDismissed: Boolean = false,
+)
+
+/** Movement that is there for pleasure only, and can therefore be turned off. */
+data class MotionSettings(
+    /** The wallpaper drifts against the pages as they turn. */
+    val parallax: Boolean = true,
+    /** Reflections on the glass follow how the phone is tilted. */
+    val tiltReflections: Boolean = true,
 )
 
 private val Context.settingsDataStore: DataStore<Preferences> by preferencesDataStore(name = "settings")
@@ -42,6 +51,10 @@ class SettingsStore(context: Context) {
                     ?: QualityMode.Auto,
             ),
             wallpaper = Wallpaper.fromId(prefs[Keys.WALLPAPER]),
+            motion = MotionSettings(
+                parallax = prefs[Keys.PARALLAX] ?: true,
+                tiltReflections = prefs[Keys.TILT_REFLECTIONS] ?: true,
+            ),
             showFrameMeter = prefs[Keys.SHOW_FRAME_METER] ?: false,
             homePromptDismissed = prefs[Keys.HOME_PROMPT_DISMISSED] ?: false,
         )
@@ -55,6 +68,8 @@ class SettingsStore(context: Context) {
             prefs[Keys.REDUCE_TRANSPARENCY] = settings.glass.reduceTransparency
             prefs[Keys.QUALITY_MODE] = settings.glass.qualityMode.name
             prefs[Keys.WALLPAPER] = settings.wallpaper.id
+            prefs[Keys.PARALLAX] = settings.motion.parallax
+            prefs[Keys.TILT_REFLECTIONS] = settings.motion.tiltReflections
             prefs[Keys.SHOW_FRAME_METER] = settings.showFrameMeter
             prefs[Keys.HOME_PROMPT_DISMISSED] = settings.homePromptDismissed
         }
@@ -66,6 +81,8 @@ class SettingsStore(context: Context) {
         val REDUCE_TRANSPARENCY = booleanPreferencesKey("glass_reduce_transparency")
         val QUALITY_MODE = stringPreferencesKey("glass_quality_mode")
         val WALLPAPER = stringPreferencesKey("wallpaper")
+        val PARALLAX = booleanPreferencesKey("motion_parallax")
+        val TILT_REFLECTIONS = booleanPreferencesKey("motion_tilt_reflections")
         val SHOW_FRAME_METER = booleanPreferencesKey("frame_meter")
         val HOME_PROMPT_DISMISSED = booleanPreferencesKey("home_prompt_dismissed")
     }

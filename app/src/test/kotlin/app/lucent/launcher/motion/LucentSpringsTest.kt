@@ -35,6 +35,7 @@ class LucentSpringsTest {
             LucentSprings.snappy<Float>().dampingRatio,
             LucentSprings.default<Float>().dampingRatio,
             LucentSprings.soft<Float>().dampingRatio,
+            LucentSprings.bouncy<Float>().dampingRatio,
         )
         ratios.forEach { assertTrue("damping $it", it in 0.6f..1f) }
     }

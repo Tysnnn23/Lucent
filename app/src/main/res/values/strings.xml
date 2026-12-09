@@ -28,6 +28,9 @@
     <string name="stress_test">Stress test</string>
     <string name="show_frame_meter">Show frame rate</string>
     <string name="meter_active">%1$d fps · p95 %2$s ms · %3$d%% late · %4$s</string>
+    <string name="motion_title">Motion</string>
+    <string name="motion_parallax">Wallpaper drifts with pages</string>
+    <string name="motion_tilt_reflections">Reflections follow tilt</string>
     <string name="meter_idle">Idle · %1$d Hz · %2$s</string>
     <string name="meter_return">\u0020· back in %1$d ms</string>
 

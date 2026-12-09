@@ -11,16 +11,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.CompositingStrategy
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
 import app.lucent.launcher.glass.BoxBlur
 import app.lucent.launcher.glass.LocalGlass
 import app.lucent.launcher.glass.Luminance
@@ -41,9 +46,22 @@ import kotlinx.coroutines.withContext
  * @param image decoded user image, required when [wallpaper] is [Wallpaper.Image].
  * @param time seconds fed to procedural wallpapers; read at draw time, so advancing it
  *   animates the wallpaper without recomposition. Keep it constant for a still wallpaper.
+ * @param bleed how much wider than the screen the picture is, on each side, so that it can
+ *   drift without showing an edge. The extra is drawn, not stretched: the picture keeps the
+ *   sharpness it has standing still.
+ * @param drift moves the finished picture (parallax). It is applied to the recorded texture,
+ *   so drifting never draws the wallpaper again, and glass that looks through it sees it
+ *   where it really is.
  */
 @Composable
-fun WallpaperLayer(wallpaper: Wallpaper, image: ImageBitmap?, time: () -> Float, modifier: Modifier = Modifier) {
+fun WallpaperLayer(
+    wallpaper: Wallpaper,
+    image: ImageBitmap?,
+    time: () -> Float,
+    modifier: Modifier = Modifier,
+    bleed: Dp = 0.dp,
+    drift: GraphicsLayerScope.() -> Unit = {},
+) {
     val glass = LocalGlass.current
     val layer = rememberGraphicsLayer()
     val painter = remember(wallpaper, image) { WallpaperPainter(wallpaper, image) }
@@ -52,24 +70,34 @@ fun WallpaperLayer(wallpaper: Wallpaper, image: ImageBitmap?, time: () -> Float,
     val recorded = remember(painter) { MutableStateFlow(IntSize.Zero) }
 
     Box(
-        modifier.drawBehind {
-            layer.compositingStrategy = CompositingStrategy.Offscreen
-            layer.record { with(painter) { paint(time()) } }
-            drawLayer(layer)
-            recorded.value = IntSize(size.width.roundToInt(), size.height.roundToInt())
-        },
+        modifier
+            .graphicsLayer { drift() }
+            .layout { measurable, constraints ->
+                val extra = bleed.roundToPx()
+                val width = constraints.maxWidth + 2 * extra
+                val placeable = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
+                layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(-extra, 0) }
+            }
+            .drawBehind {
+                layer.compositingStrategy = CompositingStrategy.Offscreen
+                layer.record { with(painter) { paint(time()) } }
+                drawLayer(layer)
+                recorded.value = IntSize(size.width.roundToInt(), size.height.roundToInt())
+            },
     )
 
     // Rebuild the static blur whenever the picture changes. Time is deliberately not a key:
     // the static tier shows a frozen, blurred frame even if the wallpaper animates.
-    LaunchedEffect(painter) {
+    LaunchedEffect(painter, bleed) {
         // A snapshot taken before the first draw would be empty, so wait for a real frame,
         // then one more for the recording to reach the render thread.
         recorded.first { it.width > 0 && it.height > 0 }
         withFrameNanos { }
         val blurred = runCatching {
             val snapshot = layer.toImageBitmap()
-            withContext(Dispatchers.Default) { StaticBlur.from(snapshot.asAndroidBitmap()) }
+            // Glass lines the blurred picture up with the screen, so the bleed is left out.
+            val visibleWidth = glass.rootSize.width.takeIf { it in 1..snapshot.width } ?: snapshot.width
+            withContext(Dispatchers.Default) { StaticBlur.from(snapshot.asAndroidBitmap(), visibleWidth) }
         }.getOrNull()
         // Without a snapshot the previous wallpaper's blur must not linger: surfaces fall
         // back to the cheapest live tier instead (see GlassEnvironment.spec).
@@ -119,12 +147,26 @@ internal object StaticBlur {
 
     class Result(val image: ImageBitmap, val luminance: Float)
 
-    fun from(snapshot: Bitmap): Result {
+    /** @param visibleWidth width of the middle part of [snapshot] to keep; all of it by default. */
+    fun from(snapshot: Bitmap, visibleWidth: Int = snapshot.width): Result {
         // Layer snapshots are hardware bitmaps; pixels can only be read from a software copy.
-        val software = if (snapshot.config == Bitmap.Config.HARDWARE) {
+        val readable = if (snapshot.config == Bitmap.Config.HARDWARE) {
             snapshot.copy(Bitmap.Config.ARGB_8888, false)
         } else {
             snapshot
+        }
+        val software = if (visibleWidth in 1 until readable.width) {
+            val cropped = Bitmap.createBitmap(
+                readable,
+                (readable.width - visibleWidth) / 2,
+                0,
+                visibleWidth,
+                readable.height,
+            )
+            if (readable !== snapshot && cropped !== readable) readable.recycle()
+            cropped
+        } else {
+            readable
         }
         val width = TARGET_WIDTH
         val height = (TARGET_WIDTH.toFloat() * software.height / software.width).roundToInt().coerceAtLeast(1)

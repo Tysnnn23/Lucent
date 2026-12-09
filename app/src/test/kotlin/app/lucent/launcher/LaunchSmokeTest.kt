@@ -16,6 +16,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import app.lucent.launcher.data.LayoutStore
 import app.lucent.launcher.data.LucentSettings
+import app.lucent.launcher.data.MotionSettings
 import app.lucent.launcher.data.SettingsStore
 import app.lucent.launcher.glass.GlassSettings
 import app.lucent.launcher.glass.QualityMode
@@ -98,26 +99,38 @@ class LaunchSmokeTest {
      * build the library's refraction and rim shaders, so these runs use the static tier, which
      * needs neither. The live tiers can only be judged on hardware.
      */
-    private fun seedSettings(wallpaper: Wallpaper, homePromptDismissed: Boolean = true, folder: Boolean = false) =
-        runBlocking {
-            val context = ApplicationProvider.getApplicationContext<Context>()
-            SettingsStore(context).save(
-                LucentSettings(
-                    glass = GlassSettings(transparency = 0.3f, qualityMode = QualityMode.Static),
-                    wallpaper = wallpaper,
-                    homePromptDismissed = homePromptDismissed,
-                ),
-            )
-            // Stores outlive a test in this JVM, so every run states the arrangement it starts from:
-            // four docked apps, the rest in order, optionally with a folder in the sixth cell.
-            val loose = (4 until if (folder) 61 else 70).map { StoredItem.App(appKey(it)) }
-            val page = if (folder) {
-                loose.take(5) + StoredItem.Folder("seed", null, (61 until 70).map(::appKey)) + loose.drop(5)
-            } else {
-                loose
-            }
-            LayoutStore(context).save(StoredLayout((0 until 4).map { StoredItem.App(appKey(it)) }, listOf(page)))
+    private fun seedSettings(
+        wallpaper: Wallpaper,
+        homePromptDismissed: Boolean = true,
+        folder: Boolean = false,
+        parallax: Boolean = true,
+    ) = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val settings = LucentSettings(
+            glass = GlassSettings(transparency = 0.3f, qualityMode = QualityMode.Static),
+            wallpaper = wallpaper,
+            motion = MotionSettings(parallax = parallax),
+            homePromptDismissed = homePromptDismissed,
+        )
+        // Stores outlive a test in this JVM, so every run states the arrangement it starts from:
+        // four docked apps, the rest in order, optionally with a folder in the sixth cell.
+        val loose = (4 until if (folder) 61 else 70).map { StoredItem.App(appKey(it)) }
+        val page = if (folder) {
+            loose.take(5) + StoredItem.Folder("seed", null, (61 until 70).map(::appKey)) + loose.drop(5)
+        } else {
+            loose
         }
+        val layout = StoredLayout((0 until 4).map { StoredItem.App(appKey(it)) }, listOf(page))
+        // The previous test's screen saves its state as it closes, on another thread, and that
+        // write can land after this one. Written until it is seen to have stuck.
+        for (attempt in 1..SEED_ATTEMPTS) {
+            SettingsStore(context).save(settings)
+            LayoutStore(context).save(layout)
+            Thread.sleep(SEED_SETTLE_MILLIS)
+            val stuck = SettingsStore(context).settings.first() == settings && LayoutStore(context).load() == layout
+            if (stuck) break
+        }
+    }
 
     private fun appKey(index: Int) = "fake.app$index/.Main@${Process.myUserHandle().hashCode()}"
 
@@ -412,7 +425,8 @@ class LaunchSmokeTest {
 
     @Test
     fun `a swipe turns the page and leaves the dock where it is`() {
-        seedSettings(Wallpaper.Procedural(ShaderWallpaper.Dune))
+        // With the wallpaper held still, nothing but the grid may change when a page turns.
+        seedSettings(Wallpaper.Procedural(ShaderWallpaper.Dune), parallax = false)
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
                 deliverFramesOnTheClock()
@@ -434,6 +448,30 @@ class LaunchSmokeTest {
                 pump(1500)
                 val back = capture(activity, "page-1-again")
                 assertTrue("swiping back must restore the page", difference(first, back, gridTop, gridBottom) < 0.01f)
+            }
+        }
+    }
+
+    @Test
+    fun `the wallpaper drifts against the pages and comes back with them`() {
+        seedSettings(Wallpaper.Procedural(ShaderWallpaper.Dune))
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                deliverFramesOnTheClock()
+                val density = activity.resources.displayMetrics.density
+                pump(1500)
+                val first = capture(activity, "parallax-1")
+                swipe(activity, fromX = 330f * density, toX = 60f * density, y = 500f * density)
+                pump(1500)
+                val second = capture(activity, "parallax-2")
+                // Above the first row of icons there is only wallpaper.
+                val skyBottom = (34 * density).toInt()
+                assertTrue("the wallpaper must have moved", difference(first, second, 0, skyBottom) > 0.2f)
+
+                swipe(activity, fromX = 60f * density, toX = 330f * density, y = 500f * density)
+                pump(1500)
+                val back = capture(activity, "parallax-1-again")
+                assertTrue("and be back where it was", difference(first, back, 0, skyBottom) < 0.01f)
             }
         }
     }
@@ -581,6 +619,8 @@ class LaunchSmokeTest {
 
     private companion object {
         const val FRAME_MILLIS = 16L
+        const val SEED_ATTEMPTS = 5
+        const val SEED_SETTLE_MILLIS = 60L
         const val BAND_BLUE = 0xFF1565C0.toInt()
         const val BAND_AMBER = 0xFFFFC107.toInt()
     }

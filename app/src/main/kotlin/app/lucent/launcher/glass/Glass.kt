@@ -10,6 +10,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
@@ -65,6 +66,15 @@ class GlassEnvironment internal constructor(
 
     /** Low-resolution blurred wallpaper; null until the first snapshot is ready. */
     var staticImage by mutableStateOf<ImageBitmap?>(null)
+
+    /** Whether floating glass shows a reflection that follows how the phone is tilted. */
+    var glints by mutableStateOf(false)
+
+    /**
+     * Where that light falls, -1..1 each way. A lambda, read while drawing, so that the light
+     * can ride a spring without anything being recomposed.
+     */
+    var tilt: () -> Offset = { Offset.Zero }
 
     /** Average brightness of the wallpaper, 0..1; a mid value until it has been measured. */
     var wallpaperLuminance by mutableStateOf(0.5f)
@@ -217,7 +227,7 @@ fun Modifier.glass(
         source == GlassSource.Content -> environment.contentBackdrop
         else -> environment.wallpaperBackdrop
     }
-    return drawBackdrop(
+    val surface = drawBackdrop(
         backdrop = backdrop,
         shape = shape,
         effects = {
@@ -252,6 +262,10 @@ fun Modifier.glass(
             drawRect(SheenBrush)
         },
     )
+    // Only glass that floats above the screen answers the hand. Glass inside the grid is part
+    // of what the floating glass looks through: a light moving on it would make the dock blur
+    // its whole backdrop again on every frame.
+    return if (source == GlassSource.Content) surface.glint(environment, shape) else surface
 }
 
 private fun com.kyant.backdrop.BackdropEffectScope.minCornerRadius(): Float {

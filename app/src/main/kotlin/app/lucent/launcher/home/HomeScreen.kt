@@ -60,10 +60,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.lucent.launcher.apps.AppEntry
 import app.lucent.launcher.glass.FrameMonitor
+import app.lucent.launcher.glass.GlassQuality
 import app.lucent.launcher.glass.ProvideGlass
 import app.lucent.launcher.glass.rememberGlassEnvironment
 import app.lucent.launcher.icons.AppIcon
@@ -71,11 +73,13 @@ import app.lucent.launcher.icons.IconShape
 import app.lucent.launcher.icons.LocalAppRepository
 import app.lucent.launcher.motion.LucentSprings
 import app.lucent.launcher.motion.SpringValue
+import app.lucent.launcher.motion.TiltSensor
 import app.lucent.launcher.motion.rememberHaptics
 import app.lucent.launcher.motion.rememberSpringValue
 import app.lucent.launcher.ui.DarkLucentColors
 import app.lucent.launcher.ui.LightLucentColors
 import app.lucent.launcher.ui.LocalLucentColors
+import app.lucent.launcher.wallpaper.Parallax
 import app.lucent.launcher.wallpaper.WallpaperLayer
 import com.kyant.backdrop.backdrops.layerBackdrop
 import kotlin.math.abs
@@ -190,7 +194,11 @@ fun HomeScreen(
     var openFolderKey by remember { mutableStateOf<String?>(null) }
     var lastFolder by remember { mutableStateOf<HomeItem.Folder?>(null) }
     var folderTile by remember { mutableStateOf(Rect.Zero) }
-    val folderVisible by remember { derivedStateOf { folder.value > 0.002f || folder.target > 0f } }
+    // The folder stays up until its spring has settled: closing, it dips a little smaller than
+    // its icon and comes back, and that last bounce must not be cut short.
+    val folderVisible by remember {
+        derivedStateOf { folder.value > 0.002f || folder.target > 0f || folder.isRunning }
+    }
     val panelVisible by remember { derivedStateOf { panel.value > 0.002f || panel.target > 0f } }
     val promptVisible by remember { derivedStateOf { prompt.value > 0.002f || prompt.target > 0f } }
     val searchVisible by remember { derivedStateOf { search.value > 0.002f || search.target > 0f } }
@@ -227,6 +235,41 @@ fun HomeScreen(
     val visuals = remember {
         EditVisuals(strength = { edit.value }, time = { editTime.floatValue }, airborne = { session.dragged?.key })
     }
+    // Where the light falls on the glass; it follows the hand on a soft spring.
+    val tiltX = rememberSpringValue(0f)
+    val tiltY = rememberSpringValue(0f)
+    val tiltSensor = remember { TiltSensor(view.context.applicationContext) }
+    val reflections = settings.motion.tiltReflections &&
+        tiltSensor.available &&
+        !settings.glass.reduceTransparency &&
+        quality != GlassQuality.Static
+    SideEffect {
+        glass.tilt = { Offset(tiltX.value, tiltY.value) }
+        glass.glints = reflections
+    }
+    // The sensor is listened to only while the home screen is in front.
+    LifecycleResumeEffect(reflections) {
+        if (reflections) {
+            tiltSensor.start { x, y ->
+                tiltX.animateTo(x, LucentSprings.soft())
+                tiltY.animateTo(y, LucentSprings.soft())
+            }
+        }
+        onPauseOrDispose { tiltSensor.stop() }
+    }
+
+    // The wallpaper is centred on the middle page; when a page is added or removed it finds
+    // its new centre on a spring rather than jumping there.
+    val parallaxCenter = rememberSpringValue((layout.pages.size - 1) / 2f)
+    var parallaxAnchored by remember { mutableStateOf(false) }
+    LaunchedEffect(layout.pages.size, layout.apps.isEmpty()) {
+        val center = (layout.pages.size - 1) / 2f
+        // Until the apps are known there is no middle page to speak of.
+        if (parallaxAnchored) parallaxCenter.animateTo(center) else parallaxCenter.snapTo(center)
+        if (layout.apps.isNotEmpty()) parallaxAnchored = true
+    }
+    val parallax by rememberUpdatedState(settings.motion.parallax)
+
     val wave = remember {
         ReturnWave(
             progress = { arrival.value },
@@ -249,14 +292,14 @@ fun HomeScreen(
     val closeFolder = {
         // Leaving the name field keeps what was typed in it.
         focusManager.clearFocus()
-        folder.animateTo(0f)
+        if (folder.target > 0f || folder.value > 0.002f) folder.animateTo(0f, LucentSprings.default())
     }
     val openFolderAt = { item: HomeItem.Folder, bounds: Rect ->
         openFolderKey = item.key
         lastFolder = item
         folderTile = bounds
         haptics.tap()
-        folder.animateTo(1f)
+        folder.animateTo(1f, LucentSprings.bouncy())
     }
     val closePanel = { panel.animateTo(0f, LucentSprings.snappy()) }
     val dismissPrompt = { viewModel.update { it.copy(homePromptDismissed = true) } }
@@ -668,6 +711,13 @@ fun HomeScreen(
                                     scaleY = scale
                                 }
                                 .layerBackdrop(glass.wallpaperBackdrop),
+                            bleed = if (parallax) Parallax.MAX_DP.dp else 0.dp,
+                            drift = {
+                                if (parallax) {
+                                    translationX =
+                                        Parallax.offsetDp(pagePosition.value, parallaxCenter.value).dp.toPx()
+                                }
+                            },
                         )
                         MergeHalo(progress = halo, center = { haloCenter })
                         Receding(
@@ -790,6 +840,8 @@ fun HomeScreen(
                             launchEnabled = !session.editing,
                             onRename = { viewModel.renameFolder(shownFolder.id, it) },
                             onDismiss = closeFolder,
+                            // Caught on its way down, the folder opens again from where it is.
+                            onReopen = { folder.animateTo(1f, LucentSprings.bouncy()) },
                             onLaunch = { app, bounds -> launchFrom(app, bounds, true) },
                         )
                     }
@@ -858,6 +910,7 @@ fun HomeScreen(
                         activeQuality = quality,
                         stress = stress,
                         isDefaultHome = defaultHome,
+                        tiltAvailable = tiltSensor.available,
                         onSettings = viewModel::update,
                         onStress = { stress = it },
                         onPickPhoto = {

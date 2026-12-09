@@ -30,6 +30,10 @@ object LucentSprings {
     fun <T> default(visibilityThreshold: T? = null): SpringSpec<T> =
         of(DEFAULT_RESPONSE, DEFAULT_DAMPING, visibilityThreshold)
 
+    /** Something opening out of what was tapped, and landing with a visible bounce. */
+    fun <T> bouncy(visibilityThreshold: T? = null): SpringSpec<T> =
+        of(BOUNCY_RESPONSE, BOUNCY_DAMPING, visibilityThreshold)
+
     /** Small state changes: toggles, selection thumbs. */
     fun <T> snappy(visibilityThreshold: T? = null): SpringSpec<T> =
         of(SNAPPY_RESPONSE, SNAPPY_DAMPING, visibilityThreshold)
@@ -50,6 +54,8 @@ object LucentSprings {
 
     const val DEFAULT_RESPONSE = 0.42f
     const val DEFAULT_DAMPING = 0.82f
+    const val BOUNCY_RESPONSE = 0.44f
+    const val BOUNCY_DAMPING = 0.7f
     const val SNAPPY_RESPONSE = 0.28f
     const val SNAPPY_DAMPING = 0.86f
     const val LAUNCH_RESPONSE = 0.34f

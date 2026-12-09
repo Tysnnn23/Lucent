@@ -198,6 +198,7 @@ internal fun FolderOverlay(
     launchEnabled: Boolean,
     onRename: (String) -> Unit,
     onDismiss: () -> Unit,
+    onReopen: () -> Unit,
     onLaunch: (AppEntry, Rect?) -> Unit,
 ) {
     val tileRadius = IconSize * IconShape.CORNER_RATIO
@@ -267,8 +268,9 @@ internal fun FolderOverlay(
                 .glass(
                     shape = { RoundedRectangle(lerp(tileRadius, FolderPanelRadius, progress.value.coerceIn(0f, 1f))) },
                 )
-                // Taps on the panel itself must not fall through to the dismissing scrim.
-                .pointerInput(Unit) { detectTapGestures { } },
+                // Taps on the panel itself must not fall through to the dismissing scrim; one
+                // that catches the folder while it is closing opens it again.
+                .pointerInput(Unit) { detectTapGestures { if (progress.target <= 0f) onReopen() } },
         ) {
             FolderContents(
                 apps = folder.apps,

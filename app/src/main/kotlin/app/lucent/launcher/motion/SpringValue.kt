@@ -6,6 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -35,10 +36,24 @@ class SpringValue(initial: Float, private val scope: CoroutineScope) {
 
     private var job: Job? = null
 
-    val isRunning: Boolean get() = job?.isActive == true
+    /** Counts springs started or stopped, so that a spring that was replaced ends silently. */
+    private var run = 0
+
+    /**
+     * True while a spring is still moving the value, overshoot included. Observable: a
+     * surface that must stay up until its closing has fully settled can depend on it.
+     */
+    var isRunning by mutableStateOf(false)
+        private set
+
+    private fun stop() {
+        job?.cancel()
+        run++
+        isRunning = false
+    }
 
     fun snapTo(newValue: Float) {
-        job?.cancel()
+        stop()
         value = newValue
         target = newValue
         velocity = 0f
@@ -46,7 +61,7 @@ class SpringValue(initial: Float, private val scope: CoroutineScope) {
 
     /** Direct manipulation: stops any running spring and moves with the finger. */
     fun dragBy(delta: Float) {
-        job?.cancel()
+        stop()
         value += delta
         target = value
     }
@@ -57,37 +72,50 @@ class SpringValue(initial: Float, private val scope: CoroutineScope) {
         initialVelocity: Float = velocity,
         onSettled: (() -> Unit)? = null,
     ) {
-        job?.cancel()
+        stop()
+        val mine = run
         target = newTarget
+        isRunning = true
         job = scope.launch {
-            animate(
-                initialValue = value,
-                targetValue = newTarget,
-                initialVelocity = initialVelocity,
-                animationSpec = spec,
-            ) { current, currentVelocity ->
-                value = current
-                velocity = currentVelocity
+            try {
+                animate(
+                    initialValue = value,
+                    targetValue = newTarget,
+                    initialVelocity = initialVelocity,
+                    animationSpec = spec,
+                ) { current, currentVelocity ->
+                    value = current
+                    velocity = currentVelocity
+                }
+                velocity = 0f
+            } finally {
+                // A spring that was interrupted leaves the flag to whatever replaced it.
+                if (run == mine) isRunning = false
             }
-            velocity = 0f
             onSettled?.invoke()
         }
     }
 
     /** Like [animateTo] but suspends until the spring has settled (or is interrupted). */
     suspend fun awaitAnimateTo(newTarget: Float, spec: AnimationSpec<Float> = LucentSprings.default()) {
-        job?.cancel()
+        stop()
+        val mine = run
         target = newTarget
-        animate(
-            initialValue = value,
-            targetValue = newTarget,
-            initialVelocity = velocity,
-            animationSpec = spec,
-        ) { current, currentVelocity ->
-            value = current
-            velocity = currentVelocity
+        isRunning = true
+        try {
+            animate(
+                initialValue = value,
+                targetValue = newTarget,
+                initialVelocity = velocity,
+                animationSpec = spec,
+            ) { current, currentVelocity ->
+                value = current
+                velocity = currentVelocity
+            }
+            velocity = 0f
+        } finally {
+            if (run == mine) isRunning = false
         }
-        velocity = 0f
     }
 }
 

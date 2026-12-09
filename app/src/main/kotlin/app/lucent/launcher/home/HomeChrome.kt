@@ -10,11 +10,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -111,6 +114,7 @@ internal fun ControlPanel(
     activeQuality: GlassQuality,
     stress: Boolean,
     isDefaultHome: Boolean,
+    tiltAvailable: Boolean,
     onSettings: ((LucentSettings) -> LucentSettings) -> Unit,
     onStress: (Boolean) -> Unit,
     onPickPhoto: () -> Unit,
@@ -126,7 +130,8 @@ internal fun ControlPanel(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .statusBarsPadding()
-                .padding(start = 12.dp, end = 12.dp, top = 10.dp)
+                .navigationBarsPadding()
+                .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 10.dp)
                 .fillMaxWidth()
                 .glass(
                     shape = { PanelShape },
@@ -142,6 +147,8 @@ internal fun ControlPanel(
                     },
                 )
                 .pointerInput(Unit) { detectTapGestures { } }
+                // On a short screen the settings scroll inside the panel.
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 18.dp, vertical = 18.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
@@ -205,6 +212,25 @@ internal fun ControlPanel(
                         )
                     }
                     PhotoSwatch(selected = settings.wallpaper is Wallpaper.Image, onClick = onPickPhoto)
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                BasicText(stringResource(R.string.motion_title), style = body)
+                SwitchRow(
+                    label = stringResource(R.string.motion_parallax),
+                    checked = settings.motion.parallax,
+                    onCheckedChange = { value -> onSettings { it.copy(motion = it.motion.copy(parallax = value)) } },
+                )
+                // Offered only where the phone can tell how it is held.
+                if (tiltAvailable) {
+                    SwitchRow(
+                        label = stringResource(R.string.motion_tilt_reflections),
+                        checked = settings.motion.tiltReflections,
+                        onCheckedChange = { value ->
+                            onSettings { it.copy(motion = it.motion.copy(tiltReflections = value)) }
+                        },
+                    )
                 }
             }
 
