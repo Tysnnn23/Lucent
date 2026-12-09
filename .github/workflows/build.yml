@@ -33,17 +33,20 @@ jobs:
       - name: Unit tests
         run: ./gradlew testDebugUnitTest
 
-      - name: Assemble debug APK
-        run: ./gradlew assembleDebug
+      - name: Assemble APKs
+        run: ./gradlew assembleRelease assembleDebug
 
-      - name: Name the APK after the build
+      - name: Name the APKs after the build
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk "dist/Lucent-${GITHUB_RUN_NUMBER}-${GITHUB_SHA::7}.apk"
+          build="Lucent-${GITHUB_RUN_NUMBER}-${GITHUB_SHA::7}"
+          # The optimised build is the one to install; the debug one is kept as a fallback.
+          cp app/build/outputs/apk/release/app-release.apk "dist/${build}.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "dist/${build}-debug.apk"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Lucent-debug-apk
+          name: Lucent-apk
           path: dist/*.apk
           if-no-files-found: error
           retention-days: 30

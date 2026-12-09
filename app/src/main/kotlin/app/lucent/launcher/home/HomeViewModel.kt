@@ -1,4 +1,4 @@
-package app.lucent.launcher.lab
+package app.lucent.launcher.home
 
 import android.app.Application
 import android.net.Uri
@@ -25,43 +25,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/**
- * What the phase-1 prototype shows: a dock, one page of icons and one folder, all filled with
- * the user's real apps so every tile actually launches something.
- */
-data class LabLayout(
-    val dock: List<AppEntry> = emptyList(),
-    val grid: List<GridItem> = emptyList(),
-    val folder: List<AppEntry> = emptyList(),
-)
-
-sealed interface GridItem {
-    data class App(val entry: AppEntry) : GridItem
-
-    data object Folder : GridItem
-}
-
-/** Deterministic placement of [apps] into the prototype screen. */
-fun labLayout(
-    apps: List<AppEntry>,
-    dock: List<AppEntry>,
-    gridCells: Int = 20,
-    folderIndex: Int = 5,
-    folderSize: Int = 9,
-): LabLayout {
-    val dockKeys = dock.mapTo(HashSet()) { it.key }
-    val remaining = apps.filterNot { it.key in dockKeys }
-    val gridApps = remaining.take(gridCells - 1)
-    // Prefer apps that are not already on the page; reuse page apps only on sparse devices.
-    val folder = remaining.drop(gridApps.size).take(folderSize).ifEmpty { gridApps.take(folderSize) }
-    val grid = buildList<GridItem> {
-        gridApps.forEach { add(GridItem.App(it)) }
-        if (folder.isNotEmpty()) add(folderIndex.coerceIn(0, size), GridItem.Folder)
-    }
-    return LabLayout(dock = dock, grid = grid, folder = folder)
-}
-
-class LabViewModel(application: Application) : AndroidViewModel(application) {
+/** Owns what the home screen shows: the user's settings, their apps and their wallpaper. */
+class HomeViewModel(application: Application) : AndroidViewModel(application) {
     val repository: AppSource = (application as LucentApp).appSource
     private val store = SettingsStore(application)
     private val wallpapers = WallpaperStore(application)
@@ -71,8 +36,8 @@ class LabViewModel(application: Application) : AndroidViewModel(application) {
     /** Null until the stored settings have been read, so nothing is ever drawn with defaults. */
     val settings: StateFlow<LucentSettings?> = mutableSettings.asStateFlow()
 
-    private val mutableLayout = MutableStateFlow(LabLayout())
-    val layout: StateFlow<LabLayout> = mutableLayout.asStateFlow()
+    private val mutableLayout = MutableStateFlow(HomeLayout())
+    val layout: StateFlow<HomeLayout> = mutableLayout.asStateFlow()
 
     private val mutableWallpaperImage = MutableStateFlow<ImageBitmap?>(null)
     val wallpaperImage: StateFlow<ImageBitmap?> = mutableWallpaperImage.asStateFlow()
@@ -90,6 +55,8 @@ class LabViewModel(application: Application) : AndroidViewModel(application) {
             persistChanges()
         }
         refreshApps()
+        // Installs, removals and updates reach the home screen without a restart.
+        viewModelScope.launch { repository.changes.collect { refreshApps() } }
     }
 
     /** In-memory first, so sliders stay at frame rate; disk writes are debounced. */
@@ -105,7 +72,7 @@ class LabViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val apps = repository.loadApps()
             val dock = withContext(Dispatchers.Default) { repository.defaultDock(apps) }
-            mutableLayout.value = labLayout(apps, dock)
+            mutableLayout.value = defaultHomeLayout(apps, dock)
         }
     }
 

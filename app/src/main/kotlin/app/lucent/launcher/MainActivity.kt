@@ -3,23 +3,41 @@ package app.lucent.launcher
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
+import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.lifecycle.Lifecycle
 import app.lucent.launcher.glass.FrameMonitor
-import app.lucent.launcher.lab.GlassLabScreen
-import app.lucent.launcher.lab.LabViewModel
+import app.lucent.launcher.home.HomeScreen
+import app.lucent.launcher.home.HomeViewModel
+import app.lucent.launcher.system.DefaultHome
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 
 class MainActivity : ComponentActivity() {
-    private val viewModel: LabViewModel by viewModels()
+    private val viewModel: HomeViewModel by viewModels()
     private lateinit var frameMonitor: FrameMonitor
 
     /** Emits when Home is pressed while Lucent is already in front. */
     private val homePresses = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+    /** Emits every time the home screen comes back to the front. */
+    private val resumes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+    private val isDefaultHome = MutableStateFlow(false)
+    private var roleRequestedAt = 0L
+
+    private val roleRequest = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        isDefaultHome.value = DefaultHome.isDefault(this)
+        // Some vendor skins close the system dialog at once without asking anything. Take the
+        // user to the settings page where the home app is chosen instead of leaving them stuck.
+        val closedAtOnce = SystemClock.elapsedRealtime() - roleRequestedAt < ROLE_DIALOG_MIN_MILLIS
+        if (!isDefaultHome.value && closedAtOnce) openHomeSettings()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
@@ -30,7 +48,14 @@ class MainActivity : ComponentActivity() {
         requestHighestRefreshRate()
         frameMonitor = FrameMonitor(window)
         setContent {
-            GlassLabScreen(viewModel = viewModel, frameMonitor = frameMonitor, homePresses = homePresses)
+            HomeScreen(
+                viewModel = viewModel,
+                frameMonitor = frameMonitor,
+                homePresses = homePresses,
+                resumes = resumes,
+                isDefaultHome = isDefaultHome,
+                onRequestDefaultHome = ::requestDefaultHome,
+            )
         }
     }
 
@@ -39,6 +64,12 @@ class MainActivity : ComponentActivity() {
         frameMonitor.start()
         // Apps may have been installed or removed while we were in the background.
         viewModel.refreshApps()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        isDefaultHome.value = DefaultHome.isDefault(this)
+        resumes.tryEmit(Unit)
     }
 
     override fun onStop() {
@@ -57,6 +88,16 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun requestDefaultHome() {
+        val request = DefaultHome.requestIntent(this)
+        roleRequestedAt = SystemClock.elapsedRealtime()
+        if (request == null || runCatching { roleRequest.launch(request) }.isFailure) openHomeSettings()
+    }
+
+    private fun openHomeSettings() {
+        DefaultHome.settingsIntents().firstOrNull { intent -> runCatching { startActivity(intent) }.isSuccess }
+    }
+
     /**
      * Some vendor skins hold third-party apps at 60 or 90 Hz unless they ask for more. Request
      * the fastest mode that keeps the current resolution.
@@ -71,5 +112,9 @@ class MainActivity : ComponentActivity() {
                 ?: return
             window.attributes = window.attributes.apply { preferredDisplayModeId = fastest.modeId }
         }
+    }
+
+    private companion object {
+        const val ROLE_DIALOG_MIN_MILLIS = 500L
     }
 }

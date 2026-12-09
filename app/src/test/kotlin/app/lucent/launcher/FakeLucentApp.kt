@@ -12,8 +12,10 @@ import androidx.compose.ui.unit.Density
 import app.lucent.launcher.apps.AppEntry
 import app.lucent.launcher.apps.AppSource
 import app.lucent.launcher.icons.IconRenderer
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 
-/** Application used by JVM tests: forty made-up apps with flat coloured adaptive icons. */
+/** Application used by JVM tests: seventy made-up apps with flat coloured adaptive icons. */
 class FakeLucentApp : LucentApp() {
     override fun createAppSource(): AppSource = object : AppSource {
         private val names = listOf(
@@ -21,6 +23,8 @@ class FakeLucentApp : LucentApp() {
             "Galerie", "Horloge", "Lecteur", "Messages", "Météo", "Musique", "Navigateur", "Notes",
             "Podcasts", "Rappels", "Réglages", "Santé", "Téléphone", "Traduction", "Vidéos", "Voyages",
         )
+
+        override val changes: Flow<Unit> = emptyFlow()
 
         override suspend fun loadApps(): List<AppEntry> = (0 until APP_COUNT).map { index ->
             val name = names[index % names.size] + if (index >= names.size) " ${index / names.size + 1}" else ""
@@ -43,7 +47,7 @@ class FakeLucentApp : LucentApp() {
     }
 
     companion object {
-        private const val APP_COUNT = 40
+        private const val APP_COUNT = 70
 
         /**
          * Static on purpose: androidx caches its view-model factory per process, so a second

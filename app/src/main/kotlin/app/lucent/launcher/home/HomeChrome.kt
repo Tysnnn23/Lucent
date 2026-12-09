@@ -1,4 +1,4 @@
-package app.lucent.launcher.lab
+package app.lucent.launcher.home
 
 import android.graphics.RuntimeShader
 import androidx.compose.foundation.background
@@ -32,6 +32,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import app.lucent.launcher.R
@@ -139,9 +140,11 @@ internal fun ControlPanel(
     settings: LucentSettings,
     activeQuality: GlassQuality,
     stress: Boolean,
+    isDefaultHome: Boolean,
     onSettings: ((LucentSettings) -> LucentSettings) -> Unit,
     onStress: (Boolean) -> Unit,
     onPickPhoto: () -> Unit,
+    onRequestDefaultHome: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val colors = LocalLucentColors.current
@@ -240,6 +243,93 @@ internal fun ControlPanel(
                 label = stringResource(R.string.show_frame_meter),
                 checked = settings.showFrameMeter,
                 onCheckedChange = { value -> onSettings { it.copy(showFrameMeter = value) } },
+            )
+
+            if (isDefaultHome) {
+                BasicText(stringResource(R.string.default_home_active), style = caption)
+            } else {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    BasicText(stringResource(R.string.default_home_row), style = body, modifier = Modifier.weight(1f))
+                    Spacer(Modifier.size(12.dp))
+                    LucentButton(
+                        text = stringResource(R.string.default_home_action),
+                        primary = true,
+                        onClick = onRequestDefaultHome,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** A capsule button: filled with the accent colour when [primary], quiet otherwise. */
+@Composable
+internal fun LucentButton(text: String, primary: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val colors = LocalLucentColors.current
+    BasicText(
+        text = text,
+        style = LucentType.bodyStrong.copy(
+            color = if (primary) Color.White else colors.onGlass,
+            textAlign = TextAlign.Center,
+        ),
+        maxLines = 1,
+        modifier = modifier
+            .pressable(pressedScale = 0.95f, onClick = onClick)
+            .background(if (primary) colors.accent else colors.controlTrack, CircleShape)
+            .padding(horizontal = 18.dp, vertical = 10.dp),
+    )
+}
+
+/**
+ * Asks, once, to become the device's home screen: without it Lucent is only an app that Home
+ * leads away from.
+ */
+@Composable
+internal fun DefaultHomePrompt(progress: SpringValue, onAccept: () -> Unit, onLater: () -> Unit) {
+    val colors = LocalLucentColors.current
+    Box(
+        Modifier
+            .fillMaxSize()
+            // The choice is deliberate: a tap beside the card does nothing.
+            .pointerInput(Unit) { detectTapGestures { } }
+            .drawBehind { drawRect(Color.Black.copy(alpha = 0.32f * progress.value.coerceIn(0f, 1f))) },
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            modifier = Modifier
+                .padding(horizontal = 28.dp)
+                .fillMaxWidth()
+                .glass(
+                    shape = { PanelShape },
+                    role = GlassRole.Thick,
+                    layerBlock = {
+                        val p = progress.value
+                        val scale = lerp(0.9f, 1f, p)
+                        scaleX = scale
+                        scaleY = scale
+                        alpha = p.coerceIn(0f, 1f)
+                    },
+                )
+                .padding(horizontal = 22.dp, vertical = 22.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            BasicText(
+                stringResource(R.string.default_home_title),
+                style = LucentType.title.copy(color = colors.onGlass),
+            )
+            BasicText(stringResource(R.string.default_home_body), style = LucentType.body.copy(color = colors.onGlass))
+            Spacer(Modifier.size(2.dp))
+            LucentButton(
+                text = stringResource(R.string.default_home_action),
+                primary = true,
+                onClick = onAccept,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            LucentButton(
+                text = stringResource(R.string.default_home_later),
+                primary = false,
+                onClick = onLater,
+                modifier = Modifier.fillMaxWidth(),
             )
         }
     }

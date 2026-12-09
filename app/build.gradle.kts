@@ -38,6 +38,11 @@ android {
             signingConfig = signingConfigs.getByName("debug")
         }
         release {
+            // The build meant for the phone: optimised by R8 and not debuggable, which is what
+            // makes Compose run at full speed. It is signed with the same fixed key as debug
+            // builds so that either installs over the other; a store release would need a
+            // private key instead.
+            signingConfig = signingConfigs.getByName("debug")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")

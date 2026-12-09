@@ -19,6 +19,8 @@ data class LucentSettings(
     val glass: GlassSettings = GlassSettings(),
     val wallpaper: Wallpaper = Wallpaper.Default,
     val showFrameMeter: Boolean = true,
+    /** The user answered "not now" to becoming the home screen; do not ask again unprompted. */
+    val homePromptDismissed: Boolean = false,
 )
 
 private val Context.settingsDataStore: DataStore<Preferences> by preferencesDataStore(name = "settings")
@@ -38,6 +40,7 @@ class SettingsStore(context: Context) {
             ),
             wallpaper = Wallpaper.fromId(prefs[Keys.WALLPAPER]),
             showFrameMeter = prefs[Keys.SHOW_FRAME_METER] ?: true,
+            homePromptDismissed = prefs[Keys.HOME_PROMPT_DISMISSED] ?: false,
         )
     }
 
@@ -48,6 +51,7 @@ class SettingsStore(context: Context) {
             prefs[Keys.QUALITY_MODE] = settings.glass.qualityMode.name
             prefs[Keys.WALLPAPER] = settings.wallpaper.id
             prefs[Keys.SHOW_FRAME_METER] = settings.showFrameMeter
+            prefs[Keys.HOME_PROMPT_DISMISSED] = settings.homePromptDismissed
         }
     }
 
@@ -57,5 +61,6 @@ class SettingsStore(context: Context) {
         val QUALITY_MODE = stringPreferencesKey("glass_quality_mode")
         val WALLPAPER = stringPreferencesKey("wallpaper")
         val SHOW_FRAME_METER = booleanPreferencesKey("show_frame_meter")
+        val HOME_PROMPT_DISMISSED = booleanPreferencesKey("home_prompt_dismissed")
     }
 }

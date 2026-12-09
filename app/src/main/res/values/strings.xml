@@ -31,4 +31,12 @@
     <string name="meter_idle">Idle · %1$d Hz · %2$s</string>
 
     <string name="folder_default_name">Folder</string>
+
+    <string name="default_home_title">Make Lucent your home screen</string>
+    <string name="default_home_body">Lucent then replaces the phone\'s home screen: the Home button and the home gesture lead here. You can switch back at any time in Settings › Default apps.</string>
+    <string name="default_home_action">Set as default</string>
+    <string name="default_home_later">Not now</string>
+    <string name="default_home_row">Default home screen</string>
+    <string name="default_home_active">Lucent is the home screen</string>
+    <string name="page_indicator">Page %1$d of %2$d</string>
 </resources>

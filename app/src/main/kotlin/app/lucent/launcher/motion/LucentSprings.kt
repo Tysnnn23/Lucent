@@ -34,6 +34,9 @@ object LucentSprings {
     fun <T> snappy(visibilityThreshold: T? = null): SpringSpec<T> =
         of(SNAPPY_RESPONSE, SNAPPY_DAMPING, visibilityThreshold)
 
+    /** A page landing after a swipe: quick, and without overshoot so pages never wobble. */
+    fun <T> page(visibilityThreshold: T? = null): SpringSpec<T> = of(PAGE_RESPONSE, PAGE_DAMPING, visibilityThreshold)
+
     /** Touch-down / touch-up feedback on icons and buttons. */
     fun <T> press(visibilityThreshold: T? = null): SpringSpec<T> =
         of(PRESS_RESPONSE, PRESS_DAMPING, visibilityThreshold)
@@ -45,6 +48,8 @@ object LucentSprings {
     const val DEFAULT_DAMPING = 0.82f
     const val SNAPPY_RESPONSE = 0.28f
     const val SNAPPY_DAMPING = 0.86f
+    const val PAGE_RESPONSE = 0.36f
+    const val PAGE_DAMPING = 1f
     const val PRESS_RESPONSE = 0.20f
     const val PRESS_DAMPING = 0.72f
     const val SOFT_RESPONSE = 0.62f

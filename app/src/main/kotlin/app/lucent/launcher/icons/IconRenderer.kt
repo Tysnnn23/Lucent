@@ -3,7 +3,11 @@ package app.lucent.launcher.icons
 import android.graphics.Bitmap
 import android.graphics.BitmapShader
 import android.graphics.Canvas
+import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.graphics.Shader
 import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.Drawable
@@ -45,8 +49,35 @@ object IconRenderer {
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = BitmapShader(square, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
         }
-        Canvas(masked).drawPath(IconShape.androidPath(sizePx, density), paint)
+        val path = IconShape.androidPath(sizePx, density)
+        val canvas = Canvas(masked)
+        canvas.drawPath(path, paint)
         square.recycle()
+        drawRim(canvas, path, sizePx, density)
         return masked
     }
+
+    /**
+     * A thin specular rim, bright at the top-left and faintly lit again at the bottom-right,
+     * which makes the icon read as a slab of glass. It is baked into the bitmap so that drawing
+     * an icon stays a single textured quad however many are on screen.
+     */
+    private fun drawRim(canvas: Canvas, path: Path, sizePx: Int, density: Density) {
+        val side = sizePx.toFloat()
+        val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            // The stroke is centred on the outline; the clip keeps only its inner half.
+            strokeWidth = RIM_WIDTH_DP * density.density
+            shader = LinearGradient(0f, 0f, side, side, RIM_COLORS, RIM_STOPS, Shader.TileMode.CLAMP)
+            xfermode = PorterDuffXfermode(PorterDuff.Mode.ADD)
+        }
+        canvas.save()
+        canvas.clipPath(path)
+        canvas.drawPath(path, rim)
+        canvas.restore()
+    }
+
+    private const val RIM_WIDTH_DP = 2.2f
+    private val RIM_COLORS = intArrayOf(0x80FFFFFF.toInt(), 0x0AFFFFFF, 0x05FFFFFF, 0x38FFFFFF)
+    private val RIM_STOPS = floatArrayOf(0f, 0.42f, 0.7f, 1f)
 }

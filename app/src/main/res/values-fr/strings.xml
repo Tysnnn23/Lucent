@@ -29,4 +29,12 @@
     <string name="meter_idle">Au repos · %1$d Hz · %2$s</string>
 
     <string name="folder_default_name">Dossier</string>
+
+    <string name="default_home_title">Faire de Lucent l\'écran d\'accueil</string>
+    <string name="default_home_body">Lucent remplace alors l\'écran d\'accueil du téléphone : le bouton Accueil et le geste d\'accueil mènent ici. Tu peux revenir en arrière à tout moment dans Paramètres › Applications par défaut.</string>
+    <string name="default_home_action">Définir par défaut</string>
+    <string name="default_home_later">Plus tard</string>
+    <string name="default_home_row">Écran d\'accueil par défaut</string>
+    <string name="default_home_active">Lucent est l\'écran d\'accueil</string>
+    <string name="page_indicator">Page %1$d sur %2$d</string>
 </resources>

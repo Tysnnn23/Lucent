@@ -5,9 +5,13 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.LauncherApps
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.graphics.Rect
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.os.Process
+import android.os.UserHandle
 import android.provider.MediaStore
 import android.util.LruCache
 import android.view.View
@@ -17,18 +21,25 @@ import androidx.compose.ui.unit.Density
 import app.lucent.launcher.icons.IconRenderer
 import java.text.Collator
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.withContext
 
 /** Where the home screen gets its apps from. An interface so tests can supply a fixed set. */
 interface AppSource {
     suspend fun loadApps(): List<AppEntry>
 
+    /** Emits whenever apps are installed, removed, updated or become (un)available. */
+    val changes: Flow<Unit>
+
     /** Masked icon bitmap of [sizePx] pixels, or null when the app has gone away. */
     suspend fun icon(app: AppEntry, sizePx: Int, density: Density): ImageBitmap?
 
     /**
-     * Starts [app]. When [sourceBounds] (in window coordinates of [view]) is given, the system
-     * reveals the new window out of that rectangle.
+     * Starts [app]. When [sourceBounds] (in window coordinates of [view]) is given, the new
+     * window grows out of that rectangle.
      */
     fun launch(app: AppEntry, view: View, sourceBounds: Rect?): Boolean
 
@@ -54,7 +65,34 @@ class AppRepository(private val context: Context) : AppSource {
             .toList()
     }
 
-    /** Rendered off the main thread and cached. */
+    override val changes: Flow<Unit> = callbackFlow {
+        val callback = object : LauncherApps.Callback() {
+            private fun changed() {
+                // Updated apps may ship a new icon.
+                icons.evictAll()
+                trySend(Unit)
+            }
+
+            override fun onPackageRemoved(packageName: String, user: UserHandle) = changed()
+
+            override fun onPackageAdded(packageName: String, user: UserHandle) = changed()
+
+            override fun onPackageChanged(packageName: String, user: UserHandle) = changed()
+
+            override fun onPackagesAvailable(packageNames: Array<String>, user: UserHandle, replacing: Boolean) =
+                changed()
+
+            override fun onPackagesUnavailable(packageNames: Array<String>, user: UserHandle, replacing: Boolean) =
+                changed()
+        }
+        launcherApps.registerCallback(callback, Handler(Looper.getMainLooper()))
+        awaitClose { launcherApps.unregisterCallback(callback) }
+    }.conflate()
+
+    /**
+     * Rendered off the main thread and cached. The bitmap is handed to the GPU straight away,
+     * so the first frame that shows a page of new icons has no textures left to upload.
+     */
     override suspend fun icon(app: AppEntry, sizePx: Int, density: Density): ImageBitmap? {
         val cacheKey = "${app.key}/$sizePx"
         icons.get(cacheKey)?.let { return it }
@@ -63,14 +101,19 @@ class AppRepository(private val context: Context) : AppSource {
                 val info = launcherApps.resolveActivity(Intent().setComponent(app.component), app.user)
                     ?: return@runCatching null
                 val drawable = info.getIcon(context.resources.displayMetrics.densityDpi)
-                IconRenderer.render(drawable, sizePx, density).asImageBitmap()
+                val software = IconRenderer.render(drawable, sizePx, density)
+                val hardware = software.copy(Bitmap.Config.HARDWARE, false)
+                if (hardware != null) software.recycle()
+                (hardware ?: software).asImageBitmap()
             }.getOrNull()?.also { icons.put(cacheKey, it) }
         }
     }
 
     override fun launch(app: AppEntry, view: View, sourceBounds: Rect?): Boolean {
+        // The closest a launcher without system privileges gets to "the app grows out of its
+        // icon": the system scales the new window up from the icon's rectangle.
         val options = if (sourceBounds != null && !sourceBounds.isEmpty) {
-            ActivityOptions.makeClipRevealAnimation(
+            ActivityOptions.makeScaleUpAnimation(
                 view,
                 sourceBounds.left,
                 sourceBounds.top,
@@ -112,6 +155,6 @@ class AppRepository(private val context: Context) : AppSource {
     }
 
     private companion object {
-        const val ICON_CACHE_ENTRIES = 256
+        const val ICON_CACHE_ENTRIES = 512
     }
 }

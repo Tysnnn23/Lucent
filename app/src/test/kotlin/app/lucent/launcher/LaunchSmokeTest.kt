@@ -1,5 +1,7 @@
 package app.lucent.launcher
 
+import android.app.role.RoleManager
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.os.Handler
@@ -18,6 +20,7 @@ import app.lucent.launcher.wallpaper.Wallpaper
 import java.io.File
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -66,13 +69,40 @@ class LaunchSmokeTest {
      * build the library's refraction and rim shaders, so these runs use the static tier, which
      * needs neither. The live tiers can only be judged on hardware.
      */
-    private fun seedSettings(wallpaper: Wallpaper) = runBlocking {
+    private fun seedSettings(wallpaper: Wallpaper, homePromptDismissed: Boolean = true) = runBlocking {
         SettingsStore(ApplicationProvider.getApplicationContext()).save(
             LucentSettings(
                 glass = GlassSettings(transparency = 0.3f, qualityMode = QualityMode.Static),
                 wallpaper = wallpaper,
+                homePromptDismissed = homePromptDismissed,
             ),
         )
+    }
+
+    private fun swipe(activity: MainActivity, fromX: Float, toX: Float, y: Float, steps: Int = 8) {
+        val down = SystemClock.uptimeMillis()
+        val view = activity.window.decorView
+        view.dispatchTouchEvent(MotionEvent.obtain(down, down, MotionEvent.ACTION_DOWN, fromX, y, 0))
+        for (step in 1..steps) {
+            pump(16)
+            val x = fromX + (toX - fromX) * step / steps
+            view.dispatchTouchEvent(MotionEvent.obtain(down, down + 16L * step, MotionEvent.ACTION_MOVE, x, y, 0))
+        }
+        pump(16)
+        view.dispatchTouchEvent(MotionEvent.obtain(down, down + 16L * (steps + 1), MotionEvent.ACTION_UP, toX, y, 0))
+    }
+
+    /** Share of sampled pixels that differ between two screenshots within a band of rows. */
+    private fun difference(a: Bitmap, b: Bitmap, fromY: Int, toY: Int): Float {
+        var total = 0
+        var different = 0
+        for (y in fromY until toY step 8) {
+            for (x in 0 until a.width step 8) {
+                total++
+                if (a.getPixel(x, y) != b.getPixel(x, y)) different++
+            }
+        }
+        return different.toFloat() / total
     }
 
     @Test
@@ -91,6 +121,15 @@ class LaunchSmokeTest {
                 tap(activity, 60f * density, height - 56f * density)
                 pump(200)
                 assertEquals("dock tap must launch exactly one app", 1, launched.size)
+                // The screen dives towards the icon; the test's app never takes the screen,
+                // so after the grace period it must surface again exactly where it was.
+                val diving = capture(activity, "launch-dive")
+                assertTrue("the home screen must zoom on launch", difference(home, diving, 0, height) > 0.1f)
+                // The grace period runs on the real clock, not on the test's looper clock.
+                Thread.sleep(1400)
+                pump(3000)
+                val surfaced = capture(activity, "launch-surfaced")
+                assertTrue("the home screen must come back", difference(home, surfaced, 0, height) < 0.01f)
 
                 // The folder sits in the second row, second column.
                 tap(activity, 156f * density, 193f * density)
@@ -129,6 +168,57 @@ class LaunchSmokeTest {
         }
     }
 
+    @Test
+    fun `a swipe turns the page and leaves the dock where it is`() {
+        seedSettings(Wallpaper.Procedural(ShaderWallpaper.Dune))
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val density = activity.resources.displayMetrics.density
+                val height = activity.window.decorView.height
+                pump(1500)
+                val first = capture(activity, "page-1")
+                swipe(activity, fromX = 330f * density, toX = 60f * density, y = 500f * density)
+                pump(1500)
+                val second = capture(activity, "page-2")
+                val gridTop = (70 * density).toInt()
+                val gridBottom = (740 * density).toInt()
+                val dockTop = height - (100 * density).toInt()
+                assertTrue("the grid must show another page", difference(first, second, gridTop, gridBottom) > 0.1f)
+                assertTrue("the dock must not move", difference(first, second, dockTop, height) < 0.01f)
+
+                // Swiping back returns to the first page.
+                swipe(activity, fromX = 60f * density, toX = 330f * density, y = 500f * density)
+                pump(1500)
+                val back = capture(activity, "page-1-again")
+                assertTrue("swiping back must restore the page", difference(first, back, gridTop, gridBottom) < 0.01f)
+            }
+        }
+    }
+
+    @Test
+    fun `a first run asks to become the home screen and takes no for an answer`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        // Another app holds the home role, as on a phone where Lucent was just installed.
+        shadowOf(context.getSystemService(RoleManager::class.java)).addAvailableRole(RoleManager.ROLE_HOME)
+        seedSettings(Wallpaper.Procedural(ShaderWallpaper.Aurora), homePromptDismissed = false)
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val density = activity.resources.displayMetrics.density
+                val height = activity.window.decorView.height
+                pump(1500)
+                val asking = capture(activity, "default-home-prompt")
+
+                // "Not now", the lower of the two buttons.
+                tap(activity, 204f * density, 560f * density)
+                pump(1500)
+                val declined = capture(activity, "default-home-declined")
+                assertTrue("the prompt must go away", difference(asking, declined, 0, height) > 0.2f)
+                val stored = runBlocking { SettingsStore(context).settings.first() }
+                assertTrue("and must not come back on the next start", stored.homePromptDismissed)
+            }
+        }
+    }
+
     /**
      * A photo wallpaper can be snapshotted by the JVM renderer (shader wallpapers cannot), so
      * this is the run that exercises the static tier for real: the dock must show the
@@ -136,7 +226,7 @@ class LaunchSmokeTest {
      */
     @Test
     fun `the static tier draws the pre-blurred wallpaper behind glass`() {
-        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val context = ApplicationProvider.getApplicationContext<Context>()
         val stripes = Bitmap.createBitmap(408, 900, Bitmap.Config.ARGB_8888).apply {
             for (y in 0 until height) {
                 // Hard horizontal bands: blur is then obvious, and so is any misalignment.
