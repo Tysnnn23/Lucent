@@ -61,6 +61,17 @@
     <string name="library_other">Other</string>
     <string name="menu_remove_from_home">Remove from home screen</string>
     <string name="menu_add_to_home">Add to home screen</string>
+    <string name="widget_clock">Clock</string>
+    <string name="widget_calendar">Calendar</string>
+    <string name="widget_battery">Battery</string>
+    <string name="widget_weather">Weather</string>
+    <string name="widget_remove">Remove %1$s</string>
+    <string name="widget_resize">Resize</string>
+    <string name="widget_battery_charging">Charging</string>
+    <string name="widget_battery_level">On battery</string>
+    <string name="widget_add">Add a widget</string>
+    <string name="widget_add_title">Widgets</string>
+    <string name="widget_no_room">This page has no room left for a widget.</string>
     <string name="motion_title">Motion</string>
     <string name="motion_parallax">Wallpaper drifts with pages</string>
     <string name="motion_tilt_reflections">Reflections follow tilt</string>

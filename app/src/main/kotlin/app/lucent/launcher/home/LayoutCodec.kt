@@ -8,6 +8,8 @@ data class StoredLayout(
     val pages: List<List<StoredItem>>,
     /** Keys of the apps taken off the home screen, in a fixed order so that equal layouts compare equal. */
     val hidden: List<String> = emptyList(),
+    /** Widgets with the number of the page they are on, in page order. */
+    val widgets: List<Pair<Int, HomeWidget>> = emptyList(),
 )
 
 sealed interface StoredItem {
@@ -21,7 +23,15 @@ fun HomeLayout.toStored(): StoredLayout {
         is HomeItem.App -> StoredItem.App(key)
         is HomeItem.Folder -> StoredItem.Folder(id, name, apps.map { it.key })
     }
-    return StoredLayout(dock.map { it.stored() }, pages.map { page -> page.map { it.stored() } }, hidden.sorted())
+    val widgets = bands.toSortedMap().flatMap { (page, band) -> band.map { page to it } }
+    return StoredLayout(
+        dock.map {
+            it.stored()
+        },
+        pages.map { page -> page.map { it.stored() } },
+        hidden.sorted(),
+        widgets,
+    )
 }
 
 /**
@@ -58,7 +68,9 @@ fun reconcile(stored: StoredLayout, apps: List<AppEntry>): HomeLayout {
     val fresh = overflow + apps.filterNot { it.key in placed || it.key in hidden }.map { HomeItem.App(it) }
     if (pages.isEmpty()) pages += emptyList<HomeItem>()
     if (fresh.isNotEmpty()) pages[pages.lastIndex] = pages.last() + fresh
-    return HomeLayout(dock.take(DOCK_CAPACITY), pages, hidden).withoutEmptyPages()
+    // Widgets keep their page; one stored for a page that no longer exists joins the last.
+    val bands = stored.widgets.groupBy({ it.first.coerceIn(0, pages.lastIndex) }, { it.second })
+    return HomeLayout(dock.take(DOCK_CAPACITY), pages, hidden, bands).withoutEmptyPages()
 }
 
 /**
@@ -87,6 +99,9 @@ object LayoutCodec {
             page.forEach(::item)
         }
         layout.hidden.forEach { appendLine("hidden\t$it") }
+        layout.widgets.forEach { (page, widget) ->
+            appendLine("widget\t$page\t${widget.id}\t${widget.kind.name}\t${widget.size.name}")
+        }
     }
 
     /** Null when [text] is not a layout this version understands. */
@@ -96,6 +111,7 @@ object LayoutCodec {
         val dock = ArrayList<StoredItem>()
         val pages = ArrayList<MutableList<StoredItem>>()
         val hidden = ArrayList<String>()
+        val widgets = ArrayList<Pair<Int, HomeWidget>>()
         var section: MutableList<StoredItem>? = null
         for (line in lines.drop(1)) {
             val fields = line.split('\t')
@@ -121,11 +137,22 @@ object LayoutCodec {
 
                 "hidden" -> hidden += fields.getOrNull(1) ?: return null
 
+                // A widget of a kind or size this version does not know is left out, not fatal.
+                "widget" -> widget(fields)?.let(widgets::add)
+
                 // A record from a newer version: skipped rather than losing the whole layout.
                 else -> Unit
             }
         }
-        return StoredLayout(dock, pages, hidden)
+        return StoredLayout(dock, pages, hidden, widgets)
+    }
+
+    private fun widget(fields: List<String>): Pair<Int, HomeWidget>? {
+        val page = fields.getOrNull(1)?.toIntOrNull() ?: return null
+        val id = fields.getOrNull(2)?.takeIf { it.isNotEmpty() } ?: return null
+        val kind = WidgetKind.entries.firstOrNull { it.name == fields.getOrNull(3) } ?: return null
+        val size = WidgetSize.entries.firstOrNull { it.name == fields.getOrNull(4) } ?: return null
+        return page to HomeWidget(id, kind, size)
     }
 
     private fun escape(text: String) = text.replace("\\", "\\\\").replace("\t", "\\t").replace("\n", "\\n")

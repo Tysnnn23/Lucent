@@ -49,14 +49,14 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     /** The arrangement as the user made it; null until the first app list has arrived. */
     private val arrangement = MutableStateFlow<HomeLayout?>(null)
-    private val pageCapacity = MutableStateFlow(DEFAULT_PAGE_CAPACITY)
+    private val pageShape = MutableStateFlow(DEFAULT_PAGE_SHAPE)
     private val history = History<HomeLayout>()
     private val mutableHistoryState = MutableStateFlow(HistoryState())
     private var folderCounter = 0
 
     /** What the home screen shows: the arrangement, with no page holding more than fits. */
-    val layout: StateFlow<HomeLayout> = combine(arrangement, pageCapacity) { layout, capacity ->
-        layout?.fitted(capacity) ?: HomeLayout()
+    val layout: StateFlow<HomeLayout> = combine(arrangement, pageShape) { layout, shape ->
+        layout?.fitted(shape) ?: HomeLayout()
     }.stateIn(viewModelScope, SharingStarted.Eagerly, HomeLayout())
 
     /** Whether there is something to undo or redo in the current editing session. */
@@ -141,9 +141,26 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** How many items a page holds on this screen. */
-    fun setPageCapacity(capacity: Int) {
-        pageCapacity.value = capacity.coerceAtLeast(1)
+    /** How many columns and rows of icons a page has on this screen. */
+    fun setPageShape(shape: PageShape) {
+        pageShape.value = PageShape(shape.columns.coerceAtLeast(1), shape.rows.coerceAtLeast(1))
+    }
+
+    /** Adds a widget of [kind] to [page]; answers whether there was room for it. */
+    fun addWidget(page: Int, kind: WidgetKind, size: WidgetSize): Boolean {
+        val widget = HomeWidget("w${System.currentTimeMillis().toString(36)}${folderCounter++}", kind, size)
+        val added = layout.value.addWidget(page, widget, pageShape.value) ?: return false
+        commitLayout(added)
+        return true
+    }
+
+    fun removeWidget(id: String) = commitLayout(layout.value.removeWidget(id))
+
+    /** Gives the widget [id] another size; answers whether its page had room for it. */
+    fun resizeWidget(id: String, size: WidgetSize): Boolean {
+        val resized = layout.value.resizeWidget(id, size, pageShape.value) ?: return false
+        commitLayout(resized)
+        return true
     }
 
     /** Replaces the arrangement with [layout], an edit of what [HomeViewModel.layout] shows. */
@@ -176,7 +193,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     fun removeFromHome(app: AppEntry) = arrangement.update { layout.value.hide(app.key).withoutEmptyPages() }
 
     /** Puts [app] back on the home screen, at the end of the last page. */
-    fun addToHome(app: AppEntry) = arrangement.update { layout.value.show(app, pageCapacity.value) }
+    fun addToHome(app: AppEntry) = arrangement.update { layout.value.show(app, pageShape.value) }
 
     fun renameFolder(id: String, name: String) = commitLayout(layout.value.renameFolder(id, name))
 
@@ -229,7 +246,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         const val SAVE_DEBOUNCE_MILLIS = 400L
 
         /** Six rows of four, until the screen says how many rows it really has. */
-        const val DEFAULT_PAGE_CAPACITY = 24
+        val DEFAULT_PAGE_SHAPE = PageShape(columns = 4, rows = 6)
     }
 }
 

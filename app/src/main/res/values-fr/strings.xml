@@ -59,6 +59,17 @@
     <string name="library_other">Autres</string>
     <string name="menu_remove_from_home">Retirer de l\'écran d\'accueil</string>
     <string name="menu_add_to_home">Ajouter à l\'écran d\'accueil</string>
+    <string name="widget_clock">Horloge</string>
+    <string name="widget_calendar">Calendrier</string>
+    <string name="widget_battery">Batterie</string>
+    <string name="widget_weather">Météo</string>
+    <string name="widget_remove">Retirer %1$s</string>
+    <string name="widget_resize">Redimensionner</string>
+    <string name="widget_battery_charging">En charge</string>
+    <string name="widget_battery_level">Sur batterie</string>
+    <string name="widget_add">Ajouter un widget</string>
+    <string name="widget_add_title">Widgets</string>
+    <string name="widget_no_room">Cette page n\'a plus de place pour un widget.</string>
     <string name="motion_title">Mouvement</string>
     <string name="motion_parallax">Le fond glisse avec les pages</string>
     <string name="motion_tilt_reflections">Reflets selon l\'inclinaison</string>

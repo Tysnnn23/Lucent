@@ -24,8 +24,11 @@ import app.lucent.launcher.data.SettingsStore
 import app.lucent.launcher.glass.GlassSettings
 import app.lucent.launcher.glass.QualityMode
 import app.lucent.launcher.home.HomeViewModel
+import app.lucent.launcher.home.HomeWidget
 import app.lucent.launcher.home.StoredItem
 import app.lucent.launcher.home.StoredLayout
+import app.lucent.launcher.home.WidgetKind
+import app.lucent.launcher.home.WidgetSize
 import app.lucent.launcher.home.holds
 import app.lucent.launcher.icons.IconMode
 import app.lucent.launcher.icons.IconPackInfo
@@ -128,6 +131,7 @@ class LaunchSmokeTest {
         parallax: Boolean = true,
         grid: GridSettings = GridSettings(),
         icons: IconStyle = IconStyle(),
+        widgets: List<Pair<Int, HomeWidget>> = emptyList(),
     ) = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val settings = LucentSettings(
@@ -146,7 +150,7 @@ class LaunchSmokeTest {
         } else {
             loose
         }
-        val layout = StoredLayout((0 until 4).map { StoredItem.App(appKey(it)) }, listOf(page))
+        val layout = StoredLayout((0 until 4).map { StoredItem.App(appKey(it)) }, listOf(page), widgets = widgets)
         // The previous test's screen saves its state as it closes, on another thread, and that
         // write can land after this one. Written until it is seen to have stuck.
         for (attempt in 1..SEED_ATTEMPTS) {
@@ -389,17 +393,17 @@ class LaunchSmokeTest {
                 assertEquals(listOf(appKey(4), appKey(7)), folder.keys)
 
                 // Undo, twice: the arrangement is back to where it started.
-                tap(activity, 187f * density, height - 122f * density)
+                tap(activity, 213f * density, height - 122f * density)
                 pump(800)
                 assertEquals(reordered, storedLayout().pages[0].take(4))
-                tap(activity, 187f * density, height - 122f * density)
+                tap(activity, 213f * density, height - 122f * density)
                 pump(800)
                 // Editing stores pages as they are shown, so only the order is compared.
                 assertEquals(start.pages.flatten(), storedLayout().pages.flatten())
                 assertEquals(start.dock, storedLayout().dock)
 
                 // Redo brings the first step back, and "Done" leaves edit mode.
-                tap(activity, 241f * density, height - 122f * density)
+                tap(activity, 267f * density, height - 122f * density)
                 pump(800)
                 assertEquals(reordered, storedLayout().pages[0].take(4))
                 val editing = capture(activity, "edit-before-done")
@@ -787,6 +791,85 @@ class LaunchSmokeTest {
                 cell(0, 0).let { (x, y) -> tap(activity, x, y) }
                 pump(300)
                 assertEquals(listOf(shelves[0].apps[0].key), launched.map { it.key })
+            }
+        }
+    }
+
+    @Test
+    fun `widgets stand above the icons of their page, and are added, resized and removed while arranging`() {
+        seedSettings(
+            Wallpaper.Procedural(ShaderWallpaper.Abyss),
+            widgets = listOf(
+                0 to HomeWidget("clock", WidgetKind.Clock, WidgetSize.Small),
+                0 to HomeWidget("battery", WidgetKind.Battery, WidgetSize.Small),
+            ),
+        )
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                deliverFramesOnTheClock()
+                val density = activity.resources.displayMetrics.density
+                val launched = FakeLucentApp.launched.apply { clear() }
+                val model = ViewModelProvider(activity)[HomeViewModel::class.java]
+                pump(1500)
+                awaitWallpaperMeasured(activity)
+                val home = capture(activity, "widgets")
+                val height = activity.window.decorView.height
+                val perRow = 4
+
+                fun band() = model.layout.value.widgetsOn(0)
+
+                fun kinds() = band().map { it.kind to it.size }
+                val whole = model.layout.value.pages[0].size + 2 * perRow
+                assertEquals("two rows of the first page went to the widgets", 0, whole % perRow)
+
+                // While arranging, the "+" of the edit bar offers the house widgets.
+                longPress(activity, 109f * density, 420f * density)
+                pump(1500)
+                val editing = capture(activity, "widgets-edit")
+                tap(activity, 139f * density, height - 122f * density)
+                pump(1500)
+                val picker = capture(activity, "widgets-picker")
+                assertTrue("the picker rises", difference(editing, picker, height * 3 / 4, height) > 0.3f)
+
+                // The calendar, the middle one of three, joins the band below the first two.
+                tap(activity, 203f * density, 792f * density)
+                pump(1500)
+                val small = WidgetSize.Small
+                assertEquals(
+                    listOf(WidgetKind.Clock to small, WidgetKind.Battery to small, WidgetKind.Calendar to small),
+                    kinds(),
+                )
+                assertEquals("two more rows of icons moved on", whole - 4 * perRow, model.layout.value.pages[0].size)
+                capture(activity, "widgets-added")
+
+                // Its corner, dragged across the page, makes it as wide as the page.
+                swipe(activity, 187f * density, 366f * density, 419f * density)
+                pump(1200)
+                assertEquals(WidgetSize.Medium, band().last().size)
+                capture(activity, "widgets-resized")
+
+                // The mark on a widget's corner removes it, and that can be undone.
+                tap(activity, 37f * density, 22f * density)
+                pump(1200)
+                assertEquals(listOf(WidgetKind.Battery, WidgetKind.Calendar), band().map { it.kind })
+                tap(activity, 213f * density, height - 122f * density)
+                pump(1200)
+                assertEquals(listOf(WidgetKind.Clock, WidgetKind.Battery, WidgetKind.Calendar), band().map { it.kind })
+
+                // "Done"; the arrangement is remembered, and the first icon of the page is now
+                // four rows down, where it opens its app.
+                tap(activity, 363f * density, height - 122f * density)
+                pump(1500)
+                val done = capture(activity, "widgets-done")
+                assertTrue("the page changed", difference(home, done, 0, height / 2) > 0.2f)
+                assertEquals(
+                    listOf("Clock", "Battery", "Calendar"),
+                    storedLayout().widgets.map { (_, widget) -> widget.kind.name },
+                )
+                val first = model.layout.value.pages[0].first().key
+                tap(activity, 61f * density, 466f * density)
+                pump(300)
+                assertEquals(listOf(first), launched.map { it.key })
             }
         }
     }

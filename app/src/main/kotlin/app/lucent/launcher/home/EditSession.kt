@@ -44,7 +44,7 @@ class EditSession(private val newFolderId: () -> String, private val turnPage: (
 
     private var original = HomeLayout()
     private var floor = HomeLayout()
-    private var capacity = 1
+    private var shape = PageShape.cells(1)
     private var pending: Hit = Hit.None
     private var pendingSince = 0L
     private var applied: Hit = Hit.None
@@ -56,10 +56,13 @@ class EditSession(private val newFolderId: () -> String, private val turnPage: (
      * Picks [item] up. [layout] is what is on screen, fitted to [capacity] items a page. An
      * app picked out of a folder is in nobody's way until it is over a place.
      */
-    fun begin(item: HomeItem, layout: HomeLayout, capacity: Int) {
+    fun begin(item: HomeItem, layout: HomeLayout, capacity: Int) = begin(item, layout, PageShape.cells(capacity))
+
+    /** As above, on a screen of [shape], where a page's widgets take rows from its icons. */
+    fun begin(item: HomeItem, layout: HomeLayout, shape: PageShape) {
         original = layout
         floor = layout.remove(item.key)
-        this.capacity = capacity
+        this.shape = shape
         val topLevel = (layout.dock + layout.items).any { it.key == item.key }
         preview = if (topLevel) layout else floor
         dragged = item
@@ -114,12 +117,12 @@ class EditSession(private val newFolderId: () -> String, private val turnPage: (
                 mergeTarget = null
                 if (occupant?.key == item.key) return
                 val index = hit.index.coerceAtMost(floor.pages.getOrNull(hit.page)?.size ?: 0)
-                floor.insert(item, Slot.Page(hit.page, index), capacity)?.let { preview = it }
+                floor.insert(item, Slot.Page(hit.page, index), shape)?.let { preview = it }
             }
 
             is Hit.DockSlot -> {
                 mergeTarget = null
-                floor.insert(item, Slot.Dock(hit.index), capacity)?.let { preview = it }
+                floor.insert(item, Slot.Dock(hit.index), shape)?.let { preview = it }
             }
 
             is Hit.Edge, Hit.None -> Unit

@@ -158,6 +158,7 @@ internal fun EditBar(
     canUndo: Boolean,
     canRedo: Boolean,
     onSettings: () -> Unit,
+    onAddWidget: () -> Unit,
     onUndo: () -> Unit,
     onRedo: () -> Unit,
     onDone: () -> Unit,
@@ -181,6 +182,8 @@ internal fun EditBar(
         EditPill(onClick = onSettings, layer = layer) {
             BasicText(stringResource(R.string.edit_settings), style = LucentType.bodyStrong.copy(color = ink))
         }
+        val add = stringResource(R.string.widget_add)
+        EditPill(onClick = onAddWidget, layer = layer, description = add) { PlusGlyph(color = ink) }
         Box(Modifier.weight(1f))
         val undo = stringResource(R.string.edit_undo)
         EditPill(onClick = onUndo, enabled = canUndo, layer = layer, description = undo) {
@@ -224,6 +227,18 @@ private fun EditPill(
     ) {
         content()
     }
+}
+
+@Composable
+private fun PlusGlyph(color: Color) {
+    Box(
+        Modifier.size(16.dp).drawBehind {
+            val arm = size.minDimension * 0.42f
+            val stroke = 2.dp.toPx()
+            drawLine(color, Offset(center.x - arm, center.y), Offset(center.x + arm, center.y), stroke, StrokeCap.Round)
+            drawLine(color, Offset(center.x, center.y - arm), Offset(center.x, center.y + arm), stroke, StrokeCap.Round)
+        },
+    )
 }
 
 /** A hooked arrow pointing back; mirrored, it points forward. */

@@ -40,9 +40,12 @@ fun HomeLayout.remove(key: String): HomeLayout {
 
 /**
  * Puts [item] at [slot], or returns null when it cannot go there (a full dock). A page that
- * ends up over [capacity] hands its last item to the next one.
+ * ends up over what it holds hands its last item to the next one.
  */
-fun HomeLayout.insert(item: HomeItem, slot: Slot, capacity: Int): HomeLayout? = when (slot) {
+fun HomeLayout.insert(item: HomeItem, slot: Slot, capacity: Int): HomeLayout? =
+    insert(item, slot, PageShape.cells(capacity))
+
+fun HomeLayout.insert(item: HomeItem, slot: Slot, shape: PageShape): HomeLayout? = when (slot) {
     is Slot.Dock -> {
         if (dock.size >= DOCK_CAPACITY) {
             null
@@ -57,7 +60,7 @@ fun HomeLayout.insert(item: HomeItem, slot: Slot, capacity: Int): HomeLayout? = 
         val edited = grown.mapIndexed { index, page ->
             if (index == target) page.toMutableList().apply { add(slot.index.coerceIn(0, size), item) } else page
         }
-        copy(pages = fitPages(edited, capacity))
+        copy(pages = edited).fitted(shape)
     }
 }
 
@@ -119,16 +122,57 @@ fun HomeLayout.hide(key: String): HomeLayout {
 }
 
 /** Puts [app] back on the home screen, at the end of the last page. */
-fun HomeLayout.show(app: AppEntry, capacity: Int): HomeLayout {
+fun HomeLayout.show(app: AppEntry, capacity: Int): HomeLayout = show(app, PageShape.cells(capacity))
+
+fun HomeLayout.show(app: AppEntry, shape: PageShape): HomeLayout {
     if (holds(app.key)) return this
-    val placed = insert(HomeItem.App(app), Slot.Page(pages.lastIndex, pages.last().size), capacity) ?: return this
+    val placed = insert(HomeItem.App(app), Slot.Page(pages.lastIndex, pages.last().size), shape) ?: return this
     return placed.copy(hidden = placed.hidden - app.key)
 }
 
-/** Drops pages left with nothing on them; one page always remains. */
+/** Drops pages left with neither icons nor widgets on them; one page always remains. */
 fun HomeLayout.withoutEmptyPages(): HomeLayout {
-    val kept = pages.filter { it.isNotEmpty() }.ifEmpty { listOf(emptyList()) }
-    return if (kept.size == pages.size) this else copy(pages = kept)
+    val kept = pages.indices.filter { pages[it].isNotEmpty() || widgetsOn(it).isNotEmpty() }
+    if (kept.size == pages.size) return this
+    if (kept.isEmpty()) return copy(pages = listOf(emptyList()), bands = emptyMap())
+    // Widgets follow their page to its new number.
+    val moved = kept.withIndex().mapNotNull { (to, from) -> bands[from]?.let { to to it } }.toMap()
+    return copy(pages = kept.map { pages[it] }, bands = moved)
+}
+
+/** The widget [id] and the page it is on. */
+fun HomeLayout.findWidget(id: String): Pair<Int, HomeWidget>? {
+    for ((page, widgets) in bands) widgets.firstOrNull { it.id == id }?.let { return page to it }
+    return null
+}
+
+/**
+ * Adds [widget] below the widgets [page] already has; the icons it displaces move on to the
+ * following pages. Null when the page has no room left for it.
+ */
+fun HomeLayout.addWidget(page: Int, widget: HomeWidget, shape: PageShape): HomeLayout? {
+    if (page !in 0..pages.size) return null
+    val band = widgetsOn(page) + widget
+    if (!WidgetBand.fits(band, shape.rows)) return null
+    // One past the last page: the widget starts a page of its own.
+    val grown = if (page == pages.size) pages + listOf(emptyList()) else pages
+    return copy(pages = grown, bands = bands + (page to band)).fitted(shape)
+}
+
+/** The layout without the widget [id]; the icons below it move up. */
+fun HomeLayout.removeWidget(id: String): HomeLayout {
+    val (page, widget) = findWidget(id) ?: return this
+    val band = widgetsOn(page) - widget
+    return copy(bands = if (band.isEmpty()) bands - page else bands + (page to band))
+}
+
+/** Gives the widget [id] another size. Null when its page has no room for that size. */
+fun HomeLayout.resizeWidget(id: String, size: WidgetSize, shape: PageShape): HomeLayout? {
+    val (page, widget) = findWidget(id) ?: return null
+    if (widget.size == size) return this
+    val band = widgetsOn(page).map { if (it.id == id) it.copy(size = size) else it }
+    if (!WidgetBand.fits(band, shape.rows)) return null
+    return copy(bands = bands + (page to band)).fitted(shape)
 }
 
 private const val MAX_FOLDER_NAME = 40

@@ -23,12 +23,22 @@ sealed interface HomeItem {
  *
  * @property hidden keys of the apps the user took off the home screen. They are still
  * installed and still in the app library; they are simply not put back on a page.
+ * @property bands the widgets of each page that has some, by page number. They stand at the
+ * top of their page and the icons fill what is left below.
  */
 data class HomeLayout(
     val dock: List<HomeItem> = emptyList(),
     val pages: List<List<HomeItem>> = listOf(emptyList()),
     val hidden: Set<String> = emptySet(),
+    val bands: Map<Int, List<HomeWidget>> = emptyMap(),
 ) {
+    /** The widgets at the top of [page], in order. */
+    fun widgetsOn(page: Int): List<HomeWidget> = bands[page].orEmpty()
+
+    /** How many icons [page] holds on a screen of [shape]: what its widgets leave. */
+    fun capacityOf(page: Int, shape: PageShape): Int =
+        ((shape.rows - WidgetBand.rows(widgetsOn(page), shape.rows)) * shape.columns).coerceAtLeast(1)
+
     /** Every item on the pages, in reading order. */
     val items: List<HomeItem> get() = pages.flatten()
 
@@ -58,25 +68,35 @@ fun defaultHomeLayout(apps: List<AppEntry>, dock: List<AppEntry>): HomeLayout {
  */
 fun fitPages(pages: List<List<HomeItem>>, capacity: Int): List<List<HomeItem>> {
     require(capacity > 0) { "a page needs at least one cell" }
+    return fitPages(pages) { capacity }
+}
+
+/** As above, where pages do not all hold the same: [capacity] says how much each one does. */
+fun fitPages(pages: List<List<HomeItem>>, capacity: (page: Int) -> Int): List<List<HomeItem>> {
     val result = ArrayList<List<HomeItem>>(pages.size)
     var carried = emptyList<HomeItem>()
     for (page in pages) {
+        val room = capacity(result.size).coerceAtLeast(1)
         val all = carried + page
-        result += all.take(capacity)
-        carried = all.drop(capacity)
+        result += all.take(room)
+        carried = all.drop(room)
     }
     while (carried.isNotEmpty()) {
-        result += carried.take(capacity)
-        carried = carried.drop(capacity)
+        val room = capacity(result.size).coerceAtLeast(1)
+        result += carried.take(room)
+        carried = carried.drop(room)
     }
     return result.ifEmpty { listOf(emptyList()) }
 }
 
-/** The same layout with no page over [capacity]. */
-fun HomeLayout.fitted(capacity: Int): HomeLayout {
-    val fitted = fitPages(pages, capacity)
+/** The same layout with no page holding more icons than its widgets leave room for. */
+fun HomeLayout.fitted(shape: PageShape): HomeLayout {
+    val fitted = fitPages(pages) { capacityOf(it, shape) }
     return if (fitted == pages) this else copy(pages = fitted)
 }
+
+/** The same layout with no page over [capacity] cells. */
+fun HomeLayout.fitted(capacity: Int): HomeLayout = fitted(PageShape.cells(capacity))
 
 /** How many icon rows fit in [availableDp], within sane bounds for a phone. */
 fun rowsThatFit(availableDp: Float, rowPitchDp: Float, min: Int = 3, max: Int = 7): Int =

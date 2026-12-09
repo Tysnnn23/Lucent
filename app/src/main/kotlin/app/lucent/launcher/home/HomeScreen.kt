@@ -182,6 +182,7 @@ fun HomeScreen(
     val menu = rememberSpringValue(0f)
     val edit = rememberSpringValue(0f)
     val sheet = rememberSpringValue(0f)
+    val picker = rememberSpringValue(0f)
     val stressOffset = rememberSpringValue(0f)
     var cardLaunch by remember { mutableStateOf<CardLaunch?>(null) }
     // Coming back: the icons land in a wave that starts where the app was opened from.
@@ -206,6 +207,7 @@ fun HomeScreen(
     val menuVisible by remember { derivedStateOf { menu.value > 0.002f || menu.target > 0f } }
     val editVisible by remember { derivedStateOf { edit.value > 0.002f || edit.target > 0f } }
     val sheetVisible by remember { derivedStateOf { sheet.value > 0.002f || sheet.target > 0f } }
+    val pickerVisible by remember { derivedStateOf { picker.value > 0.002f || picker.target > 0f } }
     val library by viewModel.library.collectAsStateWithLifecycle()
     val installedApps by viewModel.apps.collectAsStateWithLifecycle()
     // The shelf of the library that is open, and where on screen it opened from.
@@ -315,6 +317,7 @@ fun HomeScreen(
     val closeSearch = { search.animateTo(0f) }
     val closeMenu = { menu.animateTo(0f, LucentSprings.snappy()) }
     val closeSheet = { if (sheet.target > 0f) sheet.animateTo(0f, LucentSprings.snappy()) }
+    val closePicker = { if (picker.target > 0f) picker.animateTo(0f, LucentSprings.snappy()) }
     val openPanel = { panel.animateTo(1f) }
     val startEditing = {
         if (!session.editing) {
@@ -379,6 +382,7 @@ fun HomeScreen(
         when {
             prompt.target > 0f -> dismissPrompt()
             panel.target > 0f -> closePanel()
+            picker.target > 0f -> closePicker()
             menu.target > 0f -> closeMenu()
             search.target > 0f -> closeSearch()
             sheet.target > 0f -> closeSheet()
@@ -396,6 +400,7 @@ fun HomeScreen(
                 session.editing
             if (somethingOpen) {
                 closePanel()
+                closePicker()
                 closeSheet()
                 closeFolder()
                 closeSearch()
@@ -517,7 +522,7 @@ fun HomeScreen(
                 val pageBottom = bottomInset + DockBottomGap + DockHeight + IndicatorGap * 2 + IndicatorHeight
                 val rows = rowsThatFit((maxHeight - pageTop - pageBottom).value, rowPitch(iconSize, showLabels).value)
                 val columns = settings.grid.columns
-                val geometry = remember(
+                val screen = remember(
                     maxWidth, maxHeight, pageTop, pageBottom, rows, columns, iconSize, showLabels, density,
                 ) {
                     with(density) {
@@ -542,8 +547,8 @@ fun HomeScreen(
                         HomeGeometry(grid, dock, edgeWidth = EdgeWidth.toPx(), innerRadius = MergeRadius.toPx())
                     }
                 }
-                val grid = geometry.grid
-                LaunchedEffect(grid.capacity) { viewModel.setPageCapacity(grid.capacity) }
+                val pageShape = remember(columns, rows) { PageShape(columns, rows) }
+                LaunchedEffect(pageShape) { viewModel.setPageShape(pageShape) }
 
                 // Edit mode always offers one more, empty page to drop things on.
                 val pages = remember(shown.pages, session.editing) {
@@ -555,6 +560,10 @@ fun HomeScreen(
                 }
                 SideEffect { pageCount = pages.size }
                 val page = pagePosition.target.roundToInt().coerceIn(0, pages.lastIndex)
+                // The page in view may give its first rows to widgets: its icons start below them.
+                val bandRows = WidgetBand.rows(shown.widgetsOn(page), rows)
+                val geometry = remember(screen, bandRows) { screen.below(bandRows) }
+                val grid = geometry.grid
                 // The app library is the page after the last one. It is not something to arrange,
                 // so it steps aside while the pages are being edited.
                 val libraryPage = if (session.editing) -1 else pages.size
@@ -698,7 +707,7 @@ fun HomeScreen(
                         closeMenu()
                         startEditing()
                         if (touched.inFolder) closeFolder()
-                        session.begin(touched.item, layout, grid.capacity)
+                        session.begin(touched.item, layout, pageShape)
                         grab = touched.center - position
                         dragX.snapTo(touched.center.x)
                         dragY.snapTo(touched.center.y)
@@ -736,7 +745,8 @@ fun HomeScreen(
                     Modifier
                         .fillMaxSize()
                         .editGestures(
-                            enabled = !panelVisible && !searchVisible && !promptVisible && !sheetVisible,
+                            enabled =
+                                !panelVisible && !searchVisible && !promptVisible && !sheetVisible && !pickerVisible,
                             host = host,
                         ),
                 ) {
@@ -827,9 +837,13 @@ fun HomeScreen(
                                     )
                                     return@HomePager
                                 }
+                                val widgets = shown.widgetsOn(index)
+                                val pageGrid = remember(screen, widgets) {
+                                    screen.grid.below(WidgetBand.rows(widgets, rows))
+                                }
                                 HomePage(
                                     items = pages.getOrElse(index) { emptyList() },
-                                    grid = grid,
+                                    grid = pageGrid,
                                     editing = session.editing,
                                     visuals = visuals,
                                     wave = wave,
@@ -839,6 +853,23 @@ fun HomeScreen(
                                     onFolderClick = openFolderAt,
                                     onUninstall = { viewModel.repository.requestUninstall(it, view) },
                                 )
+                                if (widgets.isNotEmpty()) {
+                                    WidgetBandView(
+                                        lines = remember(widgets) { WidgetBand.lines(widgets) },
+                                        height = with(density) { pageGrid.inset.toDp() },
+                                        // The panes line up with the outer edges of the icons below.
+                                        edge = PageSidePadding +
+                                            with(density) { ((pageGrid.cellWidth - pageGrid.iconSize) / 2f).toDp() },
+                                        rowHeight = with(density) { pageGrid.cellHeight.toDp() },
+                                        editing = session.editing,
+                                        edit = { edit.value },
+                                        onRemove = {
+                                            haptics.tick()
+                                            viewModel.removeWidget(it.id)
+                                        },
+                                        onResize = { widget, size -> viewModel.resizeWidget(widget.id, size) },
+                                    )
+                                }
                             }
                         }
                     }
@@ -866,6 +897,7 @@ fun HomeScreen(
                                         canUndo = historyState.canUndo,
                                         canRedo = historyState.canRedo,
                                         onSettings = openPanel,
+                                        onAddWidget = { picker.animateTo(1f) },
                                         onUndo = {
                                             haptics.tick()
                                             viewModel.undo()
@@ -1013,6 +1045,23 @@ fun HomeScreen(
                     )
                 }
 
+                if (pickerVisible) {
+                    WidgetPicker(
+                        progress = picker,
+                        kinds = HouseWidgets,
+                        // A probe of the smallest size: if that does not fit, nothing does.
+                        hasRoom = WidgetBand.fits(
+                            shown.widgetsOn(page) + HomeWidget("?", WidgetKind.Clock, WidgetSize.Small),
+                            rows,
+                        ),
+                        onPick = { kind ->
+                            if (viewModel.addWidget(page, kind, WidgetSize.Small)) haptics.confirm()
+                            closePicker()
+                        },
+                        onDismiss = closePicker,
+                    )
+                }
+
                 if (promptVisible) {
                     DefaultHomePrompt(progress = prompt, onAccept = onRequestDefaultHome, onLater = dismissPrompt)
                 }
@@ -1073,3 +1122,6 @@ private fun MergeHalo(progress: SpringValue, center: () -> Offset) {
         },
     )
 }
+
+/** The widgets Lucent can add today. */
+private val HouseWidgets = listOf(WidgetKind.Clock, WidgetKind.Calendar, WidgetKind.Battery)

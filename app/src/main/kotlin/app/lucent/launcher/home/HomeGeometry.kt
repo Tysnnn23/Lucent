@@ -8,7 +8,10 @@ import kotlin.math.roundToInt
  * Where the cells of a page are. Offsets are in the coordinates of the home screen's root,
  * for the page currently in view; everything is in pixels.
  *
+ * @param height of the rows of icons.
  * @param contentHeight height of an icon with its caption, centred in each cell.
+ * @param inset how far below the top of the page the rows of icons start: the height of the
+ *   page's widgets.
  */
 class GridGeometry(
     val top: Float,
@@ -19,6 +22,7 @@ class GridGeometry(
     val rows: Int,
     val iconSize: Float,
     val contentHeight: Float,
+    val inset: Float = 0f,
 ) {
     val cellWidth: Float = (width - 2 * sidePadding) / columns
     val cellHeight: Float = height / rows
@@ -30,8 +34,25 @@ class GridGeometry(
     /** Top-left corner of a cell, relative to the page; on whole pixels so icons stay crisp. */
     fun cellOrigin(index: Int): Offset = Offset(
         (sidePadding + (index % columns) * cellWidth).roundToInt().toFloat(),
-        ((index / columns) * cellHeight).roundToInt().toFloat(),
+        (inset + (index / columns) * cellHeight).roundToInt().toFloat(),
     )
+
+    /** The same grid with its first [bandRows] rows given over to widgets. */
+    fun below(bandRows: Int): GridGeometry {
+        val taken = bandRows.coerceIn(0, rows - 1)
+        if (taken == 0) return this
+        return GridGeometry(
+            top = top,
+            width = width,
+            height = height - taken * cellHeight,
+            sidePadding = sidePadding,
+            columns = columns,
+            rows = rows - taken,
+            iconSize = iconSize,
+            contentHeight = contentHeight,
+            inset = inset + taken * cellHeight,
+        )
+    }
 
     fun iconCenter(index: Int): Offset {
         val origin = cellOrigin(index)
@@ -40,7 +61,7 @@ class GridGeometry(
 
     /** The cell under [position], or null above or below the grid. Columns extend to the edges. */
     fun cellAt(position: Offset): Int? {
-        val y = position.y - top
+        val y = position.y - top - inset
         if (y < 0f || y >= height) return null
         val column = ((position.x - sidePadding) / cellWidth).toInt().coerceIn(0, columns - 1)
         val row = (y / cellHeight).toInt().coerceIn(0, rows - 1)
@@ -109,6 +130,10 @@ sealed interface Hit {
  * @param innerRadius how close to an icon's centre counts as dropping into it.
  */
 class HomeGeometry(val grid: GridGeometry, val dock: DockGeometry, val edgeWidth: Float, val innerRadius: Float) {
+    /** The same screen for a page whose first [bandRows] rows hold widgets. */
+    fun below(bandRows: Int): HomeGeometry =
+        if (bandRows <= 0) this else HomeGeometry(grid.below(bandRows), dock, edgeWidth, innerRadius)
+
     /**
      * @param center centre of the dragged item.
      * @param page the page in view.
