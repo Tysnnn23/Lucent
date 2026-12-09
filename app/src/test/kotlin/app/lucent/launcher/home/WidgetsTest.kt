@@ -130,6 +130,37 @@ class WidgetsTest {
     }
 
     @Test
+    fun `another app's widget is stored with the number the system knows it by`() {
+        val theirs = HomeWidget("w", WidgetKind.App, WidgetSize.Medium, appWidgetId = 42, provider = "pkg/pkg.Notes")
+        val layout = HomeLayout(dock = emptyList(), pages = listOf(items.take(4)), bands = mapOf(0 to listOf(theirs)))
+        val text = LayoutCodec.encode(layout.toStored())
+        assertEquals(layout, reconcile(LayoutCodec.decode(text)!!, apps.take(4)))
+
+        val numberless = LayoutCodec.decode("lucent-layout\t1\ndock\npage\napp\tk\nwidget\t0\tw\tApp\tSmall\n")!!
+        assertTrue("without its number it could not be shown: left out", numberless.widgets.isEmpty())
+    }
+
+    @Test
+    fun `a widget is given the smallest size it fits in, or a smaller one when the page is short of room`() {
+        fun fitting(width: Int, height: Int) = WidgetSize.fitting(width, height, pageWidthDp = 400f, rowHeightDp = 100f)
+        assertEquals(WidgetSize.Small, fitting(110, 110))
+        assertEquals(WidgetSize.Medium, fitting(250, 110))
+        assertEquals(WidgetSize.Large, fitting(250, 260))
+        assertEquals("tall and narrow has no size of its own", WidgetSize.Large, fitting(110, 260))
+        assertEquals(WidgetSize.ExtraLarge, fitting(250, 480))
+
+        val taken = listOf(widget("a", WidgetSize.Medium))
+        assertEquals(WidgetSize.Large, WidgetBand.sizeFor(emptyList(), WidgetSize.Large, pageRows = 6))
+        assertEquals(
+            "four rows no longer fit, two do",
+            WidgetSize.Medium,
+            WidgetBand.sizeFor(taken, WidgetSize.Large, 6),
+        )
+        assertEquals(WidgetSize.Large, WidgetBand.sizeFor(emptyList(), WidgetSize.ExtraLarge, 6))
+        assertNull(WidgetBand.sizeFor(taken + widget("b", WidgetSize.Medium), WidgetSize.Small, 6))
+    }
+
+    @Test
     fun `the icons of a page start below its widgets`() {
         val grid = GridGeometry(
             top = 100f,

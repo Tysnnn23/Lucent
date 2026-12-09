@@ -21,6 +21,7 @@ import app.lucent.launcher.wallpaper.WallpaperStore
 import app.lucent.launcher.weather.OpenMeteo
 import app.lucent.launcher.weather.WeatherPlace
 import app.lucent.launcher.weather.WeatherSource
+import app.lucent.launcher.widgets.AppWidgets
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
@@ -84,6 +85,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         buildLibrary(apps, counts)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
+    /** The widgets of other apps. */
+    val appWidgets: AppWidgets = (application as LucentApp).appWidgets
     private val weatherSource: WeatherSource = (application as LucentApp).weatherSource
     private val mutableWeather = MutableStateFlow(WeatherState())
     private var weatherJob: Job? = null
@@ -204,8 +207,16 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         weatherSource.search(query, Locale.getDefault().language)
 
     /** Adds a widget of [kind] to [page]; answers whether there was room for it. */
-    fun addWidget(page: Int, kind: WidgetKind, size: WidgetSize): Boolean {
-        val widget = HomeWidget("w${System.currentTimeMillis().toString(36)}${folderCounter++}", kind, size)
+    fun addWidget(page: Int, kind: WidgetKind, size: WidgetSize): Boolean =
+        place(page, HomeWidget(newWidgetId(), kind, size))
+
+    /** Adds another app's widget, already bound as [appWidgetId], to [page]. */
+    fun addAppWidget(page: Int, size: WidgetSize, appWidgetId: Int, provider: String): Boolean =
+        place(page, HomeWidget(newWidgetId(), WidgetKind.App, size, appWidgetId, provider))
+
+    private fun newWidgetId() = "w${System.currentTimeMillis().toString(36)}${folderCounter++}"
+
+    private fun place(page: Int, widget: HomeWidget): Boolean {
         val added = layout.value.addWidget(page, widget, pageShape.value) ?: return false
         commitLayout(added)
         return true
@@ -244,6 +255,12 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         arrangement.update { it?.withoutEmptyPages() }
         history.clear()
         publishHistory()
+        // Nothing can be undone any more: widgets of other apps that were removed are given
+        // back to the system.
+        arrangement.value?.let { arranged ->
+            val shown = arranged.bands.values.flatten().filter { it.kind == WidgetKind.App }.map { it.appWidgetId }
+            appWidgets.releaseUnused(shown.toSet())
+        }
     }
 
     /** Takes [app] off the home screen; it stays installed and stays in the app library. */

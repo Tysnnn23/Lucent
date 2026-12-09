@@ -100,7 +100,8 @@ object LayoutCodec {
         }
         layout.hidden.forEach { appendLine("hidden\t$it") }
         layout.widgets.forEach { (page, widget) ->
-            appendLine("widget\t$page\t${widget.id}\t${widget.kind.name}\t${widget.size.name}")
+            val own = "widget\t$page\t${widget.id}\t${widget.kind.name}\t${widget.size.name}"
+            appendLine(if (widget.kind == WidgetKind.App) "$own\t${widget.appWidgetId}\t${widget.provider}" else own)
         }
     }
 
@@ -152,7 +153,11 @@ object LayoutCodec {
         val id = fields.getOrNull(2)?.takeIf { it.isNotEmpty() } ?: return null
         val kind = WidgetKind.entries.firstOrNull { it.name == fields.getOrNull(3) } ?: return null
         val size = WidgetSize.entries.firstOrNull { it.name == fields.getOrNull(4) } ?: return null
-        return page to HomeWidget(id, kind, size)
+        if (kind != WidgetKind.App) return page to HomeWidget(id, kind, size)
+        // Another app's widget is nothing without the number the system knows it by.
+        val appWidgetId = fields.getOrNull(5)?.toIntOrNull() ?: return null
+        val provider = fields.getOrNull(6)?.takeIf { it.isNotEmpty() } ?: return null
+        return page to HomeWidget(id, kind, size, appWidgetId, provider)
     }
 
     private fun escape(text: String) = text.replace("\\", "\\\\").replace("\t", "\\t").replace("\n", "\\n")

@@ -85,15 +85,18 @@ import app.lucent.launcher.ui.LightLucentColors
 import app.lucent.launcher.ui.LocalLucentColors
 import app.lucent.launcher.wallpaper.Parallax
 import app.lucent.launcher.wallpaper.WallpaperLayer
+import app.lucent.launcher.widgets.WidgetProvider
 import com.kyant.backdrop.backdrops.layerBackdrop
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private val PageTopPadding = 10.dp
 
@@ -151,6 +154,7 @@ fun HomeScreen(
     onOpenBattery: () -> Unit,
     onOpenStartup: () -> Unit,
     onOpenBadgeAccess: () -> Unit,
+    onAddAppWidget: (WidgetProvider, Int, WidgetSize) -> Unit,
 ) {
     // Stored settings load in a few milliseconds; until then the window stays black rather
     // than showing glass with the wrong look.
@@ -218,6 +222,11 @@ fun HomeScreen(
     val pickerVisible by remember { derivedStateOf { picker.value > 0.002f || picker.target > 0f } }
     val placesVisible by remember { derivedStateOf { places.value > 0.002f || places.target > 0f } }
     val weather by viewModel.weather.collectAsStateWithLifecycle()
+    // What other apps offer is read when the picker opens: apps come and go.
+    var widgetProviders by remember { mutableStateOf(emptyList<WidgetProvider>()) }
+    LaunchedEffect(pickerVisible) {
+        if (pickerVisible) widgetProviders = withContext(Dispatchers.Default) { viewModel.appWidgets.providers() }
+    }
     val badgeCounts by Badges.counts.collectAsStateWithLifecycle()
     val hasWeatherWidget = layout.bands.values.any { band -> band.any { it.kind == WidgetKind.Weather } }
     // While the home screen is in front and shows the weather, it is kept less than half an
@@ -553,6 +562,7 @@ fun HomeScreen(
             LocalIconStyle provides iconStyle,
             LocalWeather provides weather.copy(place = settings.weatherPlace),
             LocalBadges provides if (settings.showBadges) badgeCounts else NoBadges,
+            LocalAppWidgets provides viewModel.appWidgets,
         ) {
             BoxWithConstraints(Modifier.fillMaxSize().onSizeChanged { glass.rootSize = it }) {
                 val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -1134,6 +1144,7 @@ fun HomeScreen(
                     WidgetPicker(
                         progress = picker,
                         kinds = HouseWidgets,
+                        providers = widgetProviders,
                         // A probe of the smallest size: if that does not fit, nothing does.
                         hasRoom = WidgetBand.fits(
                             shown.widgetsOn(page) + HomeWidget("?", WidgetKind.Clock, WidgetSize.Small),
@@ -1141,6 +1152,20 @@ fun HomeScreen(
                         ),
                         onPick = { kind ->
                             if (viewModel.addWidget(page, kind, WidgetSize.Small)) haptics.confirm()
+                            closePicker()
+                        },
+                        onPickProvider = { provider ->
+                            val wanted = WidgetSize.fitting(
+                                provider.minWidthDp,
+                                provider.minHeightDp,
+                                pageWidthDp = maxWidth.value,
+                                rowHeightDp = with(density) { grid.cellHeight.toDp() }.value,
+                            )
+                            // The system may still have a question for the user, and the widget
+                            // a screen of its own: the activity sees it through.
+                            WidgetBand.sizeFor(shown.widgetsOn(page), wanted, rows)?.let { size ->
+                                onAddAppWidget(provider, page, size)
+                            }
                             closePicker()
                         },
                         onDismiss = closePicker,

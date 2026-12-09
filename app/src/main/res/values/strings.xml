@@ -161,4 +161,7 @@
     <string name="badges_need_access">The system has not given Lucent access to notifications yet.</string>
     <string name="badges_open_access">Open notification access</string>
     <string name="badges_count">%1$d notifications</string>
+    <string name="widget_app">Widget</string>
+    <string name="widget_app_gone">This widget is no longer available. Remove it while arranging.</string>
+    <string name="widget_from_apps">From your apps</string>
 </resources>

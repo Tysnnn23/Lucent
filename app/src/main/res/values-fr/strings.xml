@@ -159,4 +159,7 @@
     <string name="badges_need_access">Le système n\'a pas encore donné à Lucent l\'accès aux notifications.</string>
     <string name="badges_open_access">Ouvrir l\'accès aux notifications</string>
     <string name="badges_count">%1$d notifications</string>
+    <string name="widget_app">Widget</string>
+    <string name="widget_app_gone">Ce widget n\'est plus disponible. Retirez-le en mode édition.</string>
+    <string name="widget_from_apps">De vos applications</string>
 </resources>

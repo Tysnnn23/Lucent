@@ -1,6 +1,7 @@
 package app.lucent.launcher
 
 import android.app.role.RoleManager
+import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
@@ -40,6 +41,7 @@ import app.lucent.launcher.notifications.Badges
 import app.lucent.launcher.wallpaper.ShaderWallpaper
 import app.lucent.launcher.wallpaper.Wallpaper
 import app.lucent.launcher.weather.WeatherPlace
+import app.lucent.launcher.widgets.fakeWidget
 import java.io.File
 import java.time.Duration
 import java.util.concurrent.TimeUnit
@@ -1058,6 +1060,52 @@ class LaunchSmokeTest {
                 } finally {
                     Badges.publish(emptyMap())
                 }
+            }
+        }
+    }
+
+    @Test
+    fun `a widget of another app is offered in the picker and takes its place in a pane of glass`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val system = shadowOf(AppWidgetManager.getInstance(context))
+        val notes = fakeWidget(context, "Notes", widthDp = 250, heightDp = 110)
+        system.addInstalledProvidersForProfile(Process.myUserHandle(), notes)
+        system.addInstalledProvider(notes)
+        system.setAllowedToBindAppWidgets(true)
+        seedSettings(Wallpaper.Procedural(ShaderWallpaper.Abyss))
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                deliverFramesOnTheClock()
+                val density = activity.resources.displayMetrics.density
+                val height = activity.window.decorView.height
+                val model = ViewModelProvider(activity)[HomeViewModel::class.java]
+                pump(1500)
+                longPress(activity, 109f * density, 420f * density)
+                pump(1500)
+                tap(activity, 139f * density, height - 122f * density)
+                // The list of what other apps offer is read off the main thread.
+                repeat(6) {
+                    Thread.sleep(50)
+                    pump(300)
+                }
+                val picker = capture(activity, "widgets-picker-apps")
+
+                // "Notes", listed under what other apps offer. The system has already said the
+                // widget may be shown, and it has no set-up screen: it lands on the page.
+                tap(activity, 60f * density, 844f * density)
+                pump(1500)
+                val placed = model.layout.value.widgetsOn(0).single()
+                assertEquals(WidgetKind.App, placed.kind)
+                assertEquals("fake.widgets/fake.widgets.Notes", placed.provider)
+                assertEquals("wider than half the page, two rows high", WidgetSize.Medium, placed.size)
+                val shown = capture(activity, "widgets-app-placed")
+                assertTrue("the picker left", difference(picker, shown, height / 2, height) > 0.3f)
+
+                // It is stored like any other widget, with the number the system knows it by.
+                tap(activity, 363f * density, height - 122f * density)
+                pump(1500)
+                val stored = storedLayout().widgets.single().second
+                assertEquals(placed, stored)
             }
         }
     }

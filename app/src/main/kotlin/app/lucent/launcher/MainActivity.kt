@@ -17,9 +17,12 @@ import app.lucent.launcher.glass.FrameMonitor
 import app.lucent.launcher.home.DeviceStatus
 import app.lucent.launcher.home.HomeScreen
 import app.lucent.launcher.home.HomeViewModel
+import app.lucent.launcher.home.WidgetSize
 import app.lucent.launcher.notifications.Badges
 import app.lucent.launcher.system.DefaultHome
 import app.lucent.launcher.system.DeviceCare
+import app.lucent.launcher.widgets.BindOutcome
+import app.lucent.launcher.widgets.WidgetProvider
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 
@@ -39,6 +42,16 @@ class MainActivity : ComponentActivity() {
 
     private val device = MutableStateFlow(DeviceStatus())
     private var roleRequestedAt = 0L
+
+    /** A widget of another app on its way to the page: bound, perhaps being set up. */
+    private class PendingWidget(val id: Int, val provider: WidgetProvider, val page: Int, val size: WidgetSize)
+
+    private var pendingWidget: PendingWidget? = null
+
+    private val widgetBind = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val pending = pendingWidget ?: return@registerForActivityResult
+        if (result.resultCode == RESULT_OK) setUpOrPlace(pending) else dropWidget(pending)
+    }
 
     private val roleRequest = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         refreshDevice()
@@ -67,6 +80,7 @@ class MainActivity : ComponentActivity() {
                 onOpenBattery = { DeviceCare.open(this, DeviceCare.batteryIntents(this)) },
                 onOpenStartup = { DeviceCare.open(this, DeviceCare.startupIntents(this)) },
                 onOpenBadgeAccess = { DeviceCare.open(this, Badges.accessIntents(this)) },
+                onAddAppWidget = ::addAppWidget,
             )
         }
     }
@@ -74,6 +88,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         frameMonitor.start()
+        viewModel.appWidgets.startListening()
         frameMonitor.markReturn()
         // Apps may have been installed or removed while we were in the background.
         viewModel.refreshApps()
@@ -87,6 +102,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         frameMonitor.stop()
+        viewModel.appWidgets.stopListening()
         viewModel.flush()
         super.onStop()
     }
@@ -99,6 +115,53 @@ class MainActivity : ComponentActivity() {
         if (home && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
             homePresses.tryEmit(Unit)
         }
+    }
+
+    /**
+     * Places another app's widget. The system may first ask the user whether Lucent may show
+     * that app's widgets, and the widget may have a set-up screen of its own; it lands on the
+     * page only once both have said yes, and its number is given back otherwise.
+     */
+    private fun addAppWidget(provider: WidgetProvider, page: Int, size: WidgetSize) {
+        val widgets = viewModel.appWidgets
+        val pending = PendingWidget(widgets.allocate(), provider, page, size)
+        pendingWidget = pending
+        when (widgets.bind(pending.id, provider)) {
+            BindOutcome.Bound -> setUpOrPlace(pending)
+
+            BindOutcome.AskUser ->
+                if (runCatching { widgetBind.launch(widgets.bindIntent(pending.id, provider)) }.isFailure) {
+                    dropWidget(pending)
+                }
+        }
+    }
+
+    private fun setUpOrPlace(pending: PendingWidget) {
+        val widgets = viewModel.appWidgets
+        if (widgets.needsSetup(pending.provider) && widgets.startSetup(this, pending.id, REQUEST_WIDGET_SETUP)) return
+        placeWidget(pending)
+    }
+
+    private fun placeWidget(pending: PendingWidget) {
+        pendingWidget = null
+        val placed = viewModel.addAppWidget(pending.page, pending.size, pending.id, pending.provider.key)
+        if (!placed) viewModel.appWidgets.release(pending.id)
+    }
+
+    private fun dropWidget(pending: PendingWidget) {
+        pendingWidget = null
+        viewModel.appWidgets.release(pending.id)
+    }
+
+    // The widget host starts a widget's set-up screen itself, so its answer comes back here
+    // rather than through a result contract.
+    @Deprecated("Deprecated in the platform; the widget host offers no other way")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQUEST_WIDGET_SETUP) return
+        val pending = pendingWidget ?: return
+        if (resultCode == RESULT_OK) placeWidget(pending) else dropWidget(pending)
     }
 
     /** Looked at again on every return: the user may just have come back from the system's settings. */
@@ -143,5 +206,6 @@ class MainActivity : ComponentActivity() {
 
     private companion object {
         const val ROLE_DIALOG_MIN_MILLIS = 500L
+        const val REQUEST_WIDGET_SETUP = 4107
     }
 }

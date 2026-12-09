@@ -18,12 +18,15 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.State
@@ -53,6 +56,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
@@ -72,6 +76,7 @@ import app.lucent.launcher.motion.rememberHaptics
 import app.lucent.launcher.ui.Inter
 import app.lucent.launcher.ui.LocalLucentColors
 import app.lucent.launcher.ui.LucentType
+import app.lucent.launcher.widgets.WidgetProvider
 import com.kyant.shapes.RoundedRectangle
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -104,6 +109,7 @@ internal fun widgetName(kind: WidgetKind): String = stringResource(
         WidgetKind.Calendar -> R.string.widget_calendar
         WidgetKind.Battery -> R.string.widget_battery
         WidgetKind.Weather -> R.string.widget_weather
+        WidgetKind.App -> R.string.widget_app
     },
 )
 
@@ -174,7 +180,13 @@ private fun WidgetCard(
                 .glass(shape = { WidgetShape }, source = GlassSource.Wallpaper, castShadow = false),
         ) {
             val ink = if (LocalGlass.current.prefersLightContent(GlassRole.Regular)) Color.White else InkDark
-            WidgetContent(widget.kind, widget.size, ink)
+            if (widget.kind ==
+                WidgetKind.App
+            ) {
+                AppWidgetPane(widget, ink)
+            } else {
+                WidgetContent(widget.kind, widget.size, ink)
+            }
         }
         if (editing) {
             // While arranging, a tap on a widget is not a tap on the empty page behind it.
@@ -284,10 +296,13 @@ private fun ResizeCorner(
 internal fun WidgetPicker(
     progress: SpringValue,
     kinds: List<WidgetKind>,
+    providers: List<WidgetProvider>,
     hasRoom: Boolean,
     onPick: (WidgetKind) -> Unit,
+    onPickProvider: (WidgetProvider) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val maxHeight = (LocalConfiguration.current.screenHeightDp * PICKER_MAX_HEIGHT).dp
     val colors = LocalLucentColors.current
     Box(
         Modifier
@@ -311,6 +326,8 @@ internal fun WidgetPicker(
                     },
                 )
                 .pointerInput(Unit) { detectTapGestures { } }
+                .heightIn(max = maxHeight)
+                .verticalScroll(rememberScrollState())
                 .padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
@@ -352,11 +369,43 @@ internal fun WidgetPicker(
                     repeat(PICKER_COLUMNS - row.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
+            // The widgets of other apps, by app. The system draws those; here they are named.
+            if (providers.isNotEmpty()) {
+                BasicText(
+                    stringResource(R.string.widget_from_apps),
+                    style = LucentType.caption.copy(color = colors.onGlassMuted),
+                )
+                providers.forEach { provider ->
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .graphicsLayer { alpha = if (hasRoom) 1f else 0.4f }
+                            .pressable(pressedScale = 0.98f, enabled = hasRoom) { onPickProvider(provider) }
+                            .padding(vertical = 4.dp),
+                    ) {
+                        BasicText(
+                            provider.label,
+                            style = LucentType.bodyStrong.copy(color = colors.onGlass),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (provider.appLabel != provider.label) {
+                            BasicText(
+                                provider.appLabel,
+                                style = LucentType.caption.copy(color = colors.onGlassMuted),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }
 
 private const val PICKER_COLUMNS = 2
+private const val PICKER_MAX_HEIGHT = 0.78f
 private const val PREVIEW_ASPECT = 1.3f
 private val PickerShape = RoundedRectangle(34.dp)
 private val PreviewShape = RoundedRectangle(24.dp)
@@ -366,9 +415,15 @@ private val PreviewShape = RoundedRectangle(24.dp)
 internal fun WidgetContent(kind: WidgetKind, size: WidgetSize, ink: Color) {
     when (kind) {
         WidgetKind.Clock -> ClockWidget(size, ink)
+
         WidgetKind.Calendar -> CalendarWidget(size, ink)
+
         WidgetKind.Battery -> BatteryWidget(size, ink)
+
         WidgetKind.Weather -> WeatherWidget(size, ink)
+
+        // Another app's widget is not drawn from its kind alone: see AppWidgetPane.
+        WidgetKind.App -> Unit
     }
 }
 
