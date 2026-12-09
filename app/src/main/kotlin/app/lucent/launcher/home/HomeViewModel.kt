@@ -18,8 +18,13 @@ import app.lucent.launcher.data.SettingsStore
 import app.lucent.launcher.data.UsageStore
 import app.lucent.launcher.wallpaper.Wallpaper
 import app.lucent.launcher.wallpaper.WallpaperStore
+import app.lucent.launcher.weather.OpenMeteo
+import app.lucent.launcher.weather.WeatherPlace
+import app.lucent.launcher.weather.WeatherSource
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -78,6 +83,13 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     val library: StateFlow<List<LibrarySection>> = combine(installed, usage.launchCounts) { apps, counts ->
         buildLibrary(apps, counts)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    private val weatherSource: WeatherSource = (application as LucentApp).weatherSource
+    private val mutableWeather = MutableStateFlow(WeatherState())
+    private var weatherJob: Job? = null
+
+    /** What the weather widget shows. */
+    val weather: StateFlow<WeatherState> = mutableWeather.asStateFlow()
 
     private val mutableWallpaperImage = MutableStateFlow<ImageBitmap?>(null)
     val wallpaperImage: StateFlow<ImageBitmap?> = mutableWallpaperImage.asStateFlow()
@@ -145,6 +157,51 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     fun setPageShape(shape: PageShape) {
         pageShape.value = PageShape(shape.columns.coerceAtLeast(1), shape.rows.coerceAtLeast(1))
     }
+
+    /**
+     * Asks for the weather when a widget shows it and what is known has grown old; [force] asks
+     * whatever is known. Without a town chosen, or without a weather widget, nothing is sent.
+     */
+    fun refreshWeather(force: Boolean = false) {
+        val place = settings.value?.weatherPlace
+        val known = mutableWeather.value
+        if (place == null) {
+            weatherJob?.cancel()
+            mutableWeather.value = WeatherState()
+            return
+        }
+        if (known.place != place) {
+            // Another town: what was fetched for the previous one is not shown under its name.
+            weatherJob?.cancel()
+            mutableWeather.value = WeatherState(place)
+        }
+        val shownSomewhere = layout.value.bands.values.any { band -> band.any { it.kind == WidgetKind.Weather } }
+        if (!shownSomewhere) return
+        val current = mutableWeather.value.report
+        if (!force && current != null && !current.isStale(System.currentTimeMillis())) return
+        if (weatherJob?.isActive == true) return
+        weatherJob = viewModelScope.launch {
+            val fahrenheit = OpenMeteo.usesFahrenheit(Locale.getDefault())
+            // Offline, yesterday's weather said to be old beats an empty pane.
+            val remembered = current ?: weatherSource.remembered(place, fahrenheit)
+            if (remembered != null) {
+                mutableWeather.value = WeatherState(place, remembered)
+                if (!force && !remembered.isStale(System.currentTimeMillis())) return@launch
+            }
+            val fresh = weatherSource.fetch(place, fahrenheit)
+            mutableWeather.value = WeatherState(place, fresh ?: remembered, failed = fresh == null)
+        }
+    }
+
+    /** The town the weather is shown for from now on. */
+    fun setWeatherPlace(place: WeatherPlace) {
+        update { it.copy(weatherPlace = place) }
+        refreshWeather(force = true)
+    }
+
+    /** Towns called [query]; null when the search could not be made. */
+    suspend fun searchPlaces(query: String): List<WeatherPlace>? =
+        weatherSource.search(query, Locale.getDefault().language)
 
     /** Adds a widget of [kind] to [page]; answers whether there was room for it. */
     fun addWidget(page: Int, kind: WidgetKind, size: WidgetSize): Boolean {

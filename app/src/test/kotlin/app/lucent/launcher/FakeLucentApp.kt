@@ -16,6 +16,12 @@ import app.lucent.launcher.icons.IconPackInfo
 import app.lucent.launcher.icons.IconRenderer
 import app.lucent.launcher.icons.IconStyle
 import app.lucent.launcher.icons.RenderedIcon
+import app.lucent.launcher.weather.DayForecast
+import app.lucent.launcher.weather.Sky
+import app.lucent.launcher.weather.WeatherPlace
+import app.lucent.launcher.weather.WeatherReport
+import app.lucent.launcher.weather.WeatherSource
+import java.time.LocalDate
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 
@@ -80,7 +86,44 @@ class FakeLucentApp : LucentApp() {
         }
     }
 
+    /** A weather service that knows one town, and can be taken offline. */
+    override fun createWeatherSource(): WeatherSource = object : WeatherSource {
+        override suspend fun search(query: String, language: String): List<WeatherPlace>? {
+            if (!weatherOnline) return null
+            return if (query.startsWith("ly", ignoreCase = true)) listOf(LYON, LYON_ELSEWHERE) else emptyList()
+        }
+
+        override suspend fun fetch(place: WeatherPlace, fahrenheit: Boolean): WeatherReport? {
+            weatherFetches += place
+            if (!weatherOnline) return null
+            val today = LocalDate.now()
+            val skies = listOf(Sky.Rain, Sky.Showers, Sky.PartlyCloudy, Sky.Clear, Sky.Snow)
+            return WeatherReport(
+                temperature = 4,
+                sky = Sky.Rain,
+                isDay = true,
+                days = skies.mapIndexed { index, sky ->
+                    DayForecast(
+                        today.plusDays(index.toLong()),
+                        sky,
+                        index,
+                        6 + index,
+                    )
+                },
+                fahrenheit = fahrenheit,
+                fetchedAt = System.currentTimeMillis(),
+            )
+        }
+
+        override suspend fun remembered(place: WeatherPlace, fahrenheit: Boolean): WeatherReport? = null
+    }
+
     companion object {
+        val LYON = WeatherPlace("Lyon", "Auvergne-Rhône-Alpes, France", 45.74906, 4.84789)
+        val LYON_ELSEWHERE = WeatherPlace("Lyon", "Mississippi, États-Unis", 34.21789, -90.54204)
+        var weatherOnline = true
+        val weatherFetches = mutableListOf<WeatherPlace>()
+
         private const val APP_COUNT = 70
         private const val DATED_APPS = 6
 

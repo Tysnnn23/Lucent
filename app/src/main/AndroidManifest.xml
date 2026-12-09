@@ -32,6 +32,10 @@
         </intent>
     </queries>
 
+    <!-- For the weather widget alone: the name of a town while it is searched for, then the
+         coordinates of the town chosen, go to Open-Meteo. Nothing else is ever sent. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
     <!-- Lets the "uninstall" action of an icon's menu open the system's own confirmation. -->
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
 

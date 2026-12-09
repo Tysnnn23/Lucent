@@ -16,7 +16,14 @@ enum class WidgetSize(val rows: Int, val halfWidth: Boolean) {
 }
 
 /** The widgets Lucent draws itself. */
-enum class WidgetKind { Clock, Calendar, Battery, Weather }
+enum class WidgetKind(val answersTaps: Boolean = false) {
+    Clock,
+    Calendar,
+    Battery,
+
+    /** A tap asks for the weather again, or for a town when none is chosen. */
+    Weather(answersTaps = true),
+}
 
 /** A widget on the home screen. */
 data class HomeWidget(val id: String, val kind: WidgetKind, val size: WidgetSize) {

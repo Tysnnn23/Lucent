@@ -63,6 +63,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import app.lucent.launcher.apps.AppEntry
 import app.lucent.launcher.glass.FrameMonitor
 import app.lucent.launcher.glass.GlassQuality
@@ -183,6 +184,7 @@ fun HomeScreen(
     val edit = rememberSpringValue(0f)
     val sheet = rememberSpringValue(0f)
     val picker = rememberSpringValue(0f)
+    val places = rememberSpringValue(0f)
     val stressOffset = rememberSpringValue(0f)
     var cardLaunch by remember { mutableStateOf<CardLaunch?>(null) }
     // Coming back: the icons land in a wave that starts where the app was opened from.
@@ -208,6 +210,20 @@ fun HomeScreen(
     val editVisible by remember { derivedStateOf { edit.value > 0.002f || edit.target > 0f } }
     val sheetVisible by remember { derivedStateOf { sheet.value > 0.002f || sheet.target > 0f } }
     val pickerVisible by remember { derivedStateOf { picker.value > 0.002f || picker.target > 0f } }
+    val placesVisible by remember { derivedStateOf { places.value > 0.002f || places.target > 0f } }
+    val weather by viewModel.weather.collectAsStateWithLifecycle()
+    val hasWeatherWidget = layout.bands.values.any { band -> band.any { it.kind == WidgetKind.Weather } }
+    // While the home screen is in front and shows the weather, it is kept less than half an
+    // hour old. Away from the screen nothing is fetched.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(settings.weatherPlace, hasWeatherWidget) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                viewModel.refreshWeather()
+                delay(WEATHER_CHECK_MILLIS)
+            }
+        }
+    }
     val library by viewModel.library.collectAsStateWithLifecycle()
     val installedApps by viewModel.apps.collectAsStateWithLifecycle()
     // The shelf of the library that is open, and where on screen it opened from.
@@ -318,6 +334,7 @@ fun HomeScreen(
     val closeMenu = { menu.animateTo(0f, LucentSprings.snappy()) }
     val closeSheet = { if (sheet.target > 0f) sheet.animateTo(0f, LucentSprings.snappy()) }
     val closePicker = { if (picker.target > 0f) picker.animateTo(0f, LucentSprings.snappy()) }
+    val closePlaces = { if (places.target > 0f) places.animateTo(0f, LucentSprings.snappy()) }
     val openPanel = { panel.animateTo(1f) }
     val startEditing = {
         if (!session.editing) {
@@ -381,6 +398,7 @@ fun HomeScreen(
     BackHandler(enabled = true) {
         when {
             prompt.target > 0f -> dismissPrompt()
+            places.target > 0f -> closePlaces()
             panel.target > 0f -> closePanel()
             picker.target > 0f -> closePicker()
             menu.target > 0f -> closeMenu()
@@ -393,6 +411,7 @@ fun HomeScreen(
     LaunchedEffect(homePresses) {
         homePresses.collect {
             val somethingOpen = panel.target > 0f ||
+                places.target > 0f ||
                 folder.target > 0f ||
                 search.target > 0f ||
                 menu.target > 0f ||
@@ -400,6 +419,7 @@ fun HomeScreen(
                 session.editing
             if (somethingOpen) {
                 closePanel()
+                closePlaces()
                 closePicker()
                 closeSheet()
                 closeFolder()
@@ -512,6 +532,7 @@ fun HomeScreen(
             LocalAppRepository provides viewModel.repository,
             LocalIconSize provides iconSize,
             LocalIconStyle provides iconStyle,
+            LocalWeather provides weather.copy(place = settings.weatherPlace),
         ) {
             BoxWithConstraints(Modifier.fillMaxSize().onSizeChanged { glass.rootSize = it }) {
                 val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -746,7 +767,8 @@ fun HomeScreen(
                         .fillMaxSize()
                         .editGestures(
                             enabled =
-                                !panelVisible && !searchVisible && !promptVisible && !sheetVisible && !pickerVisible,
+                                !panelVisible && !searchVisible && !promptVisible && !sheetVisible && !pickerVisible &&
+                                    !placesVisible,
                             host = host,
                         ),
                 ) {
@@ -868,6 +890,17 @@ fun HomeScreen(
                                             viewModel.removeWidget(it.id)
                                         },
                                         onResize = { widget, size -> viewModel.resizeWidget(widget.id, size) },
+                                        onTap = { widget ->
+                                            if (widget.kind == WidgetKind.Weather) {
+                                                haptics.tap()
+                                                // Without a town there is nothing to ask for yet.
+                                                if (settings.weatherPlace == null) {
+                                                    places.animateTo(1f)
+                                                } else {
+                                                    viewModel.refreshWeather(force = true)
+                                                }
+                                            }
+                                        },
                                     )
                                 }
                             }
@@ -1033,6 +1066,10 @@ fun HomeScreen(
                         isDefaultHome = defaultHome,
                         tiltAvailable = tiltSensor.available,
                         iconPacks = iconPacks,
+                        onChooseWeatherPlace = {
+                            closePanel()
+                            places.animateTo(1f)
+                        },
                         onSettings = viewModel::update,
                         onStress = { stress = it },
                         onPickPhoto = {
@@ -1042,6 +1079,21 @@ fun HomeScreen(
                         },
                         onRequestDefaultHome = onRequestDefaultHome,
                         onDismiss = closePanel,
+                    )
+                }
+
+                if (placesVisible) {
+                    WeatherPlaceSheet(
+                        progress = places,
+                        active = places.target >= 1f,
+                        current = settings.weatherPlace,
+                        search = viewModel::searchPlaces,
+                        onPick = { place ->
+                            haptics.confirm()
+                            viewModel.setWeatherPlace(place)
+                            closePlaces()
+                        },
+                        onDismiss = closePlaces,
                     )
                 }
 
@@ -1124,4 +1176,7 @@ private fun MergeHalo(progress: SpringValue, center: () -> Offset) {
 }
 
 /** The widgets Lucent can add today. */
-private val HouseWidgets = listOf(WidgetKind.Clock, WidgetKind.Calendar, WidgetKind.Battery)
+private val HouseWidgets = listOf(WidgetKind.Clock, WidgetKind.Calendar, WidgetKind.Weather, WidgetKind.Battery)
+
+/** How often a home screen left in front looks at the age of its weather. */
+private const val WEATHER_CHECK_MILLIS = 5 * 60 * 1000L

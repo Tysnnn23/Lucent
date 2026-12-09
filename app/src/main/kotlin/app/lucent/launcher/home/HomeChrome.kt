@@ -124,6 +124,7 @@ internal fun ControlPanel(
     isDefaultHome: Boolean,
     tiltAvailable: Boolean,
     iconPacks: List<IconPackInfo>,
+    onChooseWeatherPlace: () -> Unit,
     onSettings: ((LucentSettings) -> LucentSettings) -> Unit,
     onStress: (Boolean) -> Unit,
     onPickPhoto: () -> Unit,
@@ -297,6 +298,21 @@ internal fun ControlPanel(
                         )
                     }
                 }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                BasicText(stringResource(R.string.weather_title), style = body)
+                BasicText(
+                    settings.weatherPlace?.let { place ->
+                        if (place.region.isEmpty()) place.name else "${place.name}, ${place.region}"
+                    } ?: stringResource(R.string.weather_place_unset),
+                    style = caption,
+                )
+                LucentButton(
+                    stringResource(R.string.weather_place_change),
+                    primary = false,
+                    onClick = onChooseWeatherPlace,
+                )
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {

@@ -36,6 +36,7 @@ import app.lucent.launcher.icons.IconStyle
 import app.lucent.launcher.icons.IconTone
 import app.lucent.launcher.wallpaper.ShaderWallpaper
 import app.lucent.launcher.wallpaper.Wallpaper
+import app.lucent.launcher.weather.WeatherPlace
 import java.io.File
 import java.time.Duration
 import java.util.concurrent.TimeUnit
@@ -44,6 +45,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -132,6 +135,7 @@ class LaunchSmokeTest {
         grid: GridSettings = GridSettings(),
         icons: IconStyle = IconStyle(),
         widgets: List<Pair<Int, HomeWidget>> = emptyList(),
+        weatherPlace: WeatherPlace? = null,
     ) = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val settings = LucentSettings(
@@ -140,6 +144,7 @@ class LaunchSmokeTest {
             motion = MotionSettings(parallax = parallax),
             grid = grid,
             icons = icons,
+            weatherPlace = weatherPlace,
             homePromptDismissed = homePromptDismissed,
         )
         // Stores outlive a test in this JVM, so every run states the arrangement it starts from:
@@ -831,8 +836,8 @@ class LaunchSmokeTest {
                 val picker = capture(activity, "widgets-picker")
                 assertTrue("the picker rises", difference(editing, picker, height * 3 / 4, height) > 0.3f)
 
-                // The calendar, the middle one of three, joins the band below the first two.
-                tap(activity, 203f * density, 792f * density)
+                // The calendar, second of the four on offer, joins the band below the first two.
+                tap(activity, 294f * density, 620f * density)
                 pump(1500)
                 val small = WidgetSize.Small
                 assertEquals(
@@ -870,6 +875,72 @@ class LaunchSmokeTest {
                 tap(activity, 61f * density, 466f * density)
                 pump(300)
                 assertEquals(listOf(first), launched.map { it.key })
+            }
+        }
+    }
+
+    @Test
+    fun `the weather widget asks for a town, then shows its weather and says when it is offline`() {
+        seedSettings(
+            Wallpaper.Procedural(ShaderWallpaper.Abyss),
+            widgets = listOf(0 to HomeWidget("weather", WidgetKind.Weather, WidgetSize.Medium)),
+        )
+        FakeLucentApp.weatherOnline = true
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                deliverFramesOnTheClock()
+                val density = activity.resources.displayMetrics.density
+                val height = activity.window.decorView.height
+                val model = ViewModelProvider(activity)[HomeViewModel::class.java]
+                val fetches = FakeLucentApp.weatherFetches.apply { clear() }
+                pump(1500)
+                awaitWallpaperMeasured(activity)
+                val unset = capture(activity, "weather-unset")
+                assertNull("no town, nothing asked", model.weather.value.report)
+                assertTrue(fetches.isEmpty())
+
+                // A tap on the widget asks which town; typing a name lists the towns found.
+                tap(activity, 204f * density, 120f * density)
+                pump(1500)
+                val sheet = capture(activity, "weather-sheet")
+                assertTrue("the sheet opens", difference(unset, sheet, 0, height / 4) > 0.3f)
+                type(activity, KeyEvent.KEYCODE_L, KeyEvent.KEYCODE_Y, KeyEvent.KEYCODE_O, KeyEvent.KEYCODE_N)
+                // The pause before a search is asked runs on the real clock.
+                repeat(12) {
+                    Thread.sleep(60)
+                    pump(40)
+                }
+                capture(activity, "weather-places")
+
+                // The first town found is taken: it is remembered, and its weather fetched.
+                tap(activity, 100f * density, 72f * density)
+                repeat(6) {
+                    Thread.sleep(60)
+                    pump(300)
+                }
+                val shown = capture(activity, "weather-shown")
+                assertEquals(FakeLucentApp.LYON, model.settings.value?.weatherPlace)
+                assertEquals(listOf(FakeLucentApp.LYON), fetches.toList())
+                assertEquals(4, model.weather.value.report?.temperature)
+                assertTrue("the widget shows it", difference(unset, shown, 0, height / 4) > 0.01f)
+
+                // A tap on the widget asks again; without a connection the last weather
+                // stays, and is said to be old.
+                tap(activity, 204f * density, 120f * density)
+                pump(600)
+                assertEquals(2, fetches.size)
+                assertFalse(model.weather.value.failed)
+                FakeLucentApp.weatherOnline = false
+                try {
+                    tap(activity, 204f * density, 120f * density)
+                    pump(600)
+                    assertEquals(3, fetches.size)
+                    assertTrue(model.weather.value.failed)
+                    assertEquals("the old weather is kept", 4, model.weather.value.report?.temperature)
+                    capture(activity, "weather-offline")
+                } finally {
+                    FakeLucentApp.weatherOnline = true
+                }
             }
         }
     }

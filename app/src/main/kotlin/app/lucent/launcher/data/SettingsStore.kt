@@ -14,6 +14,7 @@ import app.lucent.launcher.glass.QualityMode
 import app.lucent.launcher.icons.IconMode
 import app.lucent.launcher.icons.IconStyle
 import app.lucent.launcher.wallpaper.Wallpaper
+import app.lucent.launcher.weather.WeatherPlace
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -26,6 +27,8 @@ data class LucentSettings(
     val motion: MotionSettings = MotionSettings(),
     val grid: GridSettings = GridSettings(),
     val icons: IconStyle = IconStyle(),
+    /** The town the weather widget shows; none until the user picks one. */
+    val weatherPlace: WeatherPlace? = null,
     /** A diagnostic overlay; off unless asked for. */
     val showFrameMeter: Boolean = false,
     /** The user answered "not now" to becoming the home screen; do not ask again unprompted. */
@@ -62,7 +65,7 @@ data class MotionSettings(
 
 private val Context.settingsDataStore: DataStore<Preferences> by preferencesDataStore(name = "settings")
 
-/** Persists [LucentSettings] locally. Nothing here ever leaves the device. */
+/** Persists [LucentSettings] locally. The settings themselves never leave the device. */
 class SettingsStore(context: Context) {
     private val store = context.applicationContext.settingsDataStore
 
@@ -95,6 +98,7 @@ class SettingsStore(context: Context) {
                 parallax = prefs[Keys.PARALLAX] ?: true,
                 tiltReflections = prefs[Keys.TILT_REFLECTIONS] ?: true,
             ),
+            weatherPlace = WeatherPlace.decode(prefs[Keys.WEATHER_PLACE]),
             showFrameMeter = prefs[Keys.SHOW_FRAME_METER] ?: false,
             homePromptDismissed = prefs[Keys.HOME_PROMPT_DISMISSED] ?: false,
         )
@@ -116,6 +120,7 @@ class SettingsStore(context: Context) {
             prefs[Keys.ICON_PACK] = settings.icons.pack.orEmpty()
             prefs[Keys.PARALLAX] = settings.motion.parallax
             prefs[Keys.TILT_REFLECTIONS] = settings.motion.tiltReflections
+            prefs[Keys.WEATHER_PLACE] = settings.weatherPlace?.encode().orEmpty()
             prefs[Keys.SHOW_FRAME_METER] = settings.showFrameMeter
             prefs[Keys.HOME_PROMPT_DISMISSED] = settings.homePromptDismissed
         }
@@ -135,6 +140,7 @@ class SettingsStore(context: Context) {
         val ICON_PACK = stringPreferencesKey("icon_pack")
         val PARALLAX = booleanPreferencesKey("motion_parallax")
         val TILT_REFLECTIONS = booleanPreferencesKey("motion_tilt_reflections")
+        val WEATHER_PLACE = stringPreferencesKey("weather_place")
         val SHOW_FRAME_METER = booleanPreferencesKey("frame_meter")
         val HOME_PROMPT_DISMISSED = booleanPreferencesKey("home_prompt_dismissed")
     }

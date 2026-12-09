@@ -115,6 +115,7 @@ internal fun widgetName(kind: WidgetKind): String = stringResource(
  * @param rowHeight height of one row of the grid, to which a dragged corner is compared.
  * @param edit 0 at rest, 1 in edit mode: brings up each widget's remove mark and resize corner.
  * @param onResize asked to give a widget another size; answers whether that was possible.
+ * @param onTap a widget that answers taps was tapped, outside edit mode.
  */
 @Composable
 internal fun WidgetBandView(
@@ -126,6 +127,7 @@ internal fun WidgetBandView(
     edit: () -> Float,
     onRemove: (HomeWidget) -> Unit,
     onResize: (HomeWidget, WidgetSize) -> Boolean,
+    onTap: (HomeWidget) -> Unit,
 ) {
     Column(Modifier.fillMaxWidth().height(height).padding(horizontal = (edge - WidgetGap).coerceAtLeast(0.dp))) {
         lines.forEach { line ->
@@ -133,7 +135,7 @@ internal fun WidgetBandView(
                 line.widgets.forEach { widget ->
                     key(widget.id) {
                         Box(Modifier.weight(1f).fillMaxHeight().padding(WidgetGap)) {
-                            WidgetCard(widget, rowHeight, editing, edit, onRemove, onResize)
+                            WidgetCard(widget, rowHeight, editing, edit, onRemove, onResize, onTap)
                         }
                     }
                 }
@@ -153,6 +155,7 @@ private fun WidgetCard(
     edit: () -> Float,
     onRemove: (HomeWidget) -> Unit,
     onResize: (HomeWidget, WidgetSize) -> Boolean,
+    onTap: (HomeWidget) -> Unit,
 ) {
     val name = widgetName(widget.kind)
     Box(Modifier.fillMaxSize()) {
@@ -160,6 +163,14 @@ private fun WidgetCard(
             Modifier
                 .fillMaxSize()
                 .semantics { contentDescription = name }
+                // Only a widget with something to do on a tap answers one.
+                .then(
+                    if (widget.kind.answersTaps && !editing) {
+                        Modifier.pressable(pressedScale = 0.97f) { onTap(widget) }
+                    } else {
+                        Modifier
+                    },
+                )
                 .glass(shape = { WidgetShape }, source = GlassSource.Wallpaper, castShadow = false),
         ) {
             val ink = if (LocalGlass.current.prefersLightContent(GlassRole.Regular)) Color.White else InkDark
@@ -310,37 +321,43 @@ internal fun WidgetPicker(
                     style = LucentType.body.copy(color = colors.onGlassMuted),
                 )
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                kinds.forEach { kind ->
-                    val name = widgetName(kind)
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .semantics { contentDescription = name }
-                            .graphicsLayer { alpha = if (hasRoom) 1f else 0.4f }
-                            .pressable(pressedScale = 0.95f, enabled = hasRoom) { onPick(kind) },
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Box(
-                            Modifier
-                                .fillMaxWidth()
-                                .aspectRatio(1f)
-                                .drawBehind {
-                                    val outline = PreviewShape.createOutline(size, layoutDirection, this)
-                                    drawOutline(outline, colors.onGlass.copy(alpha = 0.09f))
-                                },
+            // Two to a row, so that each is shown at about the size it will have on the page.
+            kinds.chunked(PICKER_COLUMNS).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    row.forEach { kind ->
+                        val name = widgetName(kind)
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .semantics { contentDescription = name }
+                                .graphicsLayer { alpha = if (hasRoom) 1f else 0.4f }
+                                .pressable(pressedScale = 0.95f, enabled = hasRoom) { onPick(kind) },
+                            horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
-                            WidgetContent(kind, WidgetSize.Small, colors.onGlass)
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .aspectRatio(PREVIEW_ASPECT)
+                                    .drawBehind {
+                                        val outline = PreviewShape.createOutline(size, layoutDirection, this)
+                                        drawOutline(outline, colors.onGlass.copy(alpha = 0.09f))
+                                    },
+                            ) {
+                                WidgetContent(kind, WidgetSize.Small, colors.onGlass)
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            BasicText(name, style = LucentType.caption.copy(color = colors.onGlass), maxLines = 1)
                         }
-                        Spacer(Modifier.height(8.dp))
-                        BasicText(name, style = LucentType.caption.copy(color = colors.onGlass), maxLines = 1)
                     }
+                    repeat(PICKER_COLUMNS - row.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
         }
     }
 }
 
+private const val PICKER_COLUMNS = 2
+private const val PREVIEW_ASPECT = 1.3f
 private val PickerShape = RoundedRectangle(34.dp)
 private val PreviewShape = RoundedRectangle(24.dp)
 
@@ -351,7 +368,7 @@ internal fun WidgetContent(kind: WidgetKind, size: WidgetSize, ink: Color) {
         WidgetKind.Clock -> ClockWidget(size, ink)
         WidgetKind.Calendar -> CalendarWidget(size, ink)
         WidgetKind.Battery -> BatteryWidget(size, ink)
-        WidgetKind.Weather -> Unit
+        WidgetKind.Weather -> WeatherWidget(size, ink)
     }
 }
 
@@ -369,7 +386,7 @@ private fun rememberNow(everyMillis: Long): State<LocalDateTime> {
     }
 }
 
-private fun figures(size: Dp, weight: FontWeight = FontWeight.SemiBold, ink: Color) = TextStyle(
+internal fun figures(size: Dp, weight: FontWeight = FontWeight.SemiBold, ink: Color) = TextStyle(
     fontFamily = Inter,
     fontWeight = weight,
     fontSize = size.value.sp,
