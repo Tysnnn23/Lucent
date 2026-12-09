@@ -31,8 +31,8 @@ data class LucentSettings(
     val weatherPlace: WeatherPlace? = null,
     /** A diagnostic overlay; off unless asked for. */
     val showFrameMeter: Boolean = false,
-    /** The user answered "not now" to becoming the home screen; do not ask again unprompted. */
-    val homePromptDismissed: Boolean = false,
+    /** The first-run setup was gone through, or skipped; it is shown again only when asked for. */
+    val onboardingDone: Boolean = false,
 )
 
 /** How the pages are laid out. */
@@ -100,7 +100,7 @@ class SettingsStore(context: Context) {
             ),
             weatherPlace = WeatherPlace.decode(prefs[Keys.WEATHER_PLACE]),
             showFrameMeter = prefs[Keys.SHOW_FRAME_METER] ?: false,
-            homePromptDismissed = prefs[Keys.HOME_PROMPT_DISMISSED] ?: false,
+            onboardingDone = prefs[Keys.ONBOARDING_DONE] ?: false,
         )
     }
 
@@ -122,7 +122,7 @@ class SettingsStore(context: Context) {
             prefs[Keys.TILT_REFLECTIONS] = settings.motion.tiltReflections
             prefs[Keys.WEATHER_PLACE] = settings.weatherPlace?.encode().orEmpty()
             prefs[Keys.SHOW_FRAME_METER] = settings.showFrameMeter
-            prefs[Keys.HOME_PROMPT_DISMISSED] = settings.homePromptDismissed
+            prefs[Keys.ONBOARDING_DONE] = settings.onboardingDone
         }
         Unit
     }
@@ -142,6 +142,6 @@ class SettingsStore(context: Context) {
         val TILT_REFLECTIONS = booleanPreferencesKey("motion_tilt_reflections")
         val WEATHER_PLACE = stringPreferencesKey("weather_place")
         val SHOW_FRAME_METER = booleanPreferencesKey("frame_meter")
-        val HOME_PROMPT_DISMISSED = booleanPreferencesKey("home_prompt_dismissed")
+        val ONBOARDING_DONE = booleanPreferencesKey("onboarding_done")
     }
 }

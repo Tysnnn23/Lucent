@@ -104,10 +104,7 @@
 
     <string name="folder_default_name">Folder</string>
 
-    <string name="default_home_title">Make Lucent your home screen</string>
-    <string name="default_home_body">Lucent then replaces the phone\'s home screen: the Home button and the home gesture lead here. You can switch back at any time in Settings › Default apps.</string>
     <string name="default_home_action">Set as default</string>
-    <string name="default_home_later">Not now</string>
     <string name="default_home_row">Default home screen</string>
     <string name="default_home_active">Lucent is the home screen</string>
     <string name="page_indicator">Page %1$d of %2$d</string>
@@ -125,4 +122,37 @@
     <string name="menu_edit_home">Edit Home Screen</string>
     <string name="menu_app_info">App info</string>
     <string name="menu_uninstall">Uninstall</string>
+    <string name="onboarding_welcome_title">Welcome to Lucent</string>
+    <string name="onboarding_welcome_body">A home screen of glass and light. A minute is enough to set it up; everything can be changed later.</string>
+    <string name="onboarding_welcome_privacy">No ads, no tracking, no account. Lucent stays on this phone.</string>
+    <string name="onboarding_look_title">Choose a look</string>
+    <string name="onboarding_look_body">Pick a wallpaper and how icons are drawn. The home screen behind this card changes as you choose.</string>
+    <string name="onboarding_home_title">Make it your home screen</string>
+    <string name="onboarding_home_body">Lucent replaces the home screen only once the system has been told so. Until then the Home button leads to the previous one.</string>
+    <string name="onboarding_home_hint">If the system closes the question at once, its settings open: choose Lucent under “Home app”.</string>
+    <string name="onboarding_alive_title">Keep it awake</string>
+    <string name="onboarding_alive_body">Some phones stop apps to save battery. A home screen that was stopped has to start again every time you come home, and that is slow.</string>
+    <string name="onboarding_battery_action">Open battery settings</string>
+    <string name="onboarding_battery_hint">In the list, find Lucent and choose “Don\'t allow” or “Don\'t optimise”.</string>
+    <string name="onboarding_battery_done">Battery optimisation is off for Lucent</string>
+    <string name="onboarding_startup_action">Open launch settings</string>
+    <string name="onboarding_startup_hint_magic">On MagicOS: Settings › Apps › App launch › Lucent › “Manage manually”, with the three switches on. If that page does not open, Lucent\'s own page does: look for “App launch” there.</string>
+    <string name="onboarding_startup_hint">If your phone has an “auto-start” or “app launch” page, allow Lucent there. Otherwise there is nothing to do.</string>
+    <string name="onboarding_recents_hint">Last, in the recent apps view, pull Lucent\'s card down (or tap its lock) so that “clear all” leaves it alone.</string>
+    <string name="onboarding_nav_title">Gestures or buttons</string>
+    <string name="onboarding_nav_gestures">With gestures: a swipe up from the bottom edge comes home; from a second page it leads back to the first. A swipe from a side edge closes whatever is open.</string>
+    <string name="onboarding_nav_buttons">With three buttons: Home and Back do the same. The dock keeps clear of the buttons.</string>
+    <string name="onboarding_nav_limit">The recent apps view stays the system\'s own: Android does not let another home screen replace it.</string>
+    <string name="onboarding_ready_title">Four things worth knowing</string>
+    <string name="onboarding_tip_edit">Hold an empty spot to arrange icons, add widgets and open the settings.</string>
+    <string name="onboarding_tip_search">Pull down anywhere to search your apps.</string>
+    <string name="onboarding_tip_library">Past the last page, every app is filed in the library.</string>
+    <string name="onboarding_tip_menu">Hold an icon for its shortcuts.</string>
+    <string name="onboarding_ready_again">This setup can be run again from the settings.</string>
+    <string name="onboarding_skip">Skip</string>
+    <string name="onboarding_back">Back</string>
+    <string name="onboarding_start">Get started</string>
+    <string name="onboarding_continue">Continue</string>
+    <string name="onboarding_finish">Done</string>
+    <string name="onboarding_again">Run the setup again</string>
 </resources>

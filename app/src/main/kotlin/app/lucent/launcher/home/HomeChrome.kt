@@ -125,6 +125,7 @@ internal fun ControlPanel(
     tiltAvailable: Boolean,
     iconPacks: List<IconPackInfo>,
     onChooseWeatherPlace: () -> Unit,
+    onRunSetup: () -> Unit,
     onSettings: ((LucentSettings) -> LucentSettings) -> Unit,
     onStress: (Boolean) -> Unit,
     onPickPhoto: () -> Unit,
@@ -341,6 +342,13 @@ internal fun ControlPanel(
                 onCheckedChange = { value -> onSettings { it.copy(showFrameMeter = value) } },
             )
 
+            LucentButton(
+                text = stringResource(R.string.onboarding_again),
+                primary = false,
+                onClick = onRunSetup,
+                modifier = Modifier.fillMaxWidth(),
+            )
+
             if (isDefaultHome) {
                 BasicText(stringResource(R.string.default_home_active), style = caption)
             } else {
@@ -374,61 +382,6 @@ internal fun LucentButton(text: String, primary: Boolean, onClick: () -> Unit, m
             .background(if (primary) colors.accent else colors.controlTrack, CircleShape)
             .padding(horizontal = 18.dp, vertical = 10.dp),
     )
-}
-
-/**
- * Asks, once, to become the device's home screen: without it Lucent is only an app that Home
- * leads away from.
- */
-@Composable
-internal fun DefaultHomePrompt(progress: SpringValue, onAccept: () -> Unit, onLater: () -> Unit) {
-    val colors = LocalLucentColors.current
-    Box(
-        Modifier
-            .fillMaxSize()
-            // The choice is deliberate: a tap beside the card does nothing.
-            .pointerInput(Unit) { detectTapGestures { } }
-            .drawBehind { drawRect(Color.Black.copy(alpha = 0.32f * progress.value.coerceIn(0f, 1f))) },
-        contentAlignment = Alignment.Center,
-    ) {
-        Column(
-            modifier = Modifier
-                .padding(horizontal = 28.dp)
-                .fillMaxWidth()
-                .glass(
-                    shape = { PanelShape },
-                    role = GlassRole.Thick,
-                    layerBlock = {
-                        val p = progress.value
-                        val scale = lerp(0.9f, 1f, p)
-                        scaleX = scale
-                        scaleY = scale
-                        alpha = p.coerceIn(0f, 1f)
-                    },
-                )
-                .padding(horizontal = 22.dp, vertical = 22.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            BasicText(
-                stringResource(R.string.default_home_title),
-                style = LucentType.title.copy(color = colors.onGlass),
-            )
-            BasicText(stringResource(R.string.default_home_body), style = LucentType.body.copy(color = colors.onGlass))
-            Spacer(Modifier.size(2.dp))
-            LucentButton(
-                text = stringResource(R.string.default_home_action),
-                primary = true,
-                onClick = onAccept,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            LucentButton(
-                text = stringResource(R.string.default_home_later),
-                primary = false,
-                onClick = onLater,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-    }
 }
 
 /** One of several things of which exactly one is chosen. */
@@ -474,7 +427,7 @@ private fun SwitchRow(label: String, checked: Boolean, onCheckedChange: (Boolean
 
 /** A live miniature of a procedural wallpaper. */
 @Composable
-private fun ShaderSwatch(shader: ShaderWallpaper, selected: Boolean, onClick: () -> Unit) {
+internal fun ShaderSwatch(shader: ShaderWallpaper, selected: Boolean, onClick: () -> Unit) {
     val colors = LocalLucentColors.current
     val runtimeShader = remember(shader) { RuntimeShader(shader.source) }
     val brush = remember(runtimeShader) { ShaderBrush(runtimeShader) }

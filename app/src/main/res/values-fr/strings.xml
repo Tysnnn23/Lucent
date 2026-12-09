@@ -102,10 +102,7 @@
 
     <string name="folder_default_name">Dossier</string>
 
-    <string name="default_home_title">Faire de Lucent l\'écran d\'accueil</string>
-    <string name="default_home_body">Lucent remplace alors l\'écran d\'accueil du téléphone : le bouton Accueil et le geste d\'accueil mènent ici. Tu peux revenir en arrière à tout moment dans Paramètres › Applications par défaut.</string>
     <string name="default_home_action">Définir par défaut</string>
-    <string name="default_home_later">Plus tard</string>
     <string name="default_home_row">Écran d\'accueil par défaut</string>
     <string name="default_home_active">Lucent est l\'écran d\'accueil</string>
     <string name="page_indicator">Page %1$d sur %2$d</string>
@@ -123,4 +120,37 @@
     <string name="menu_edit_home">Modifier l\'écran d\'accueil</string>
     <string name="menu_app_info">Infos sur l\'app</string>
     <string name="menu_uninstall">Désinstaller</string>
+    <string name="onboarding_welcome_title">Bienvenue dans Lucent</string>
+    <string name="onboarding_welcome_body">Un écran d\'accueil de verre et de lumière. Une minute suffit pour le régler ; tout pourra être changé ensuite.</string>
+    <string name="onboarding_welcome_privacy">Ni publicité, ni pistage, ni compte. Lucent reste sur ce téléphone.</string>
+    <string name="onboarding_look_title">Choisissez une allure</string>
+    <string name="onboarding_look_body">Choisissez un fond d\'écran et le dessin des icônes. L\'écran d\'accueil, derrière cette carte, change à mesure.</string>
+    <string name="onboarding_home_title">En faire votre écran d\'accueil</string>
+    <string name="onboarding_home_body">Lucent ne remplace l\'écran d\'accueil qu\'une fois le système prévenu. D\'ici là, le bouton Accueil mène à l\'ancien.</string>
+    <string name="onboarding_home_hint">Si le système referme la question aussitôt, ses réglages s\'ouvrent : choisissez Lucent sous « Application d\'accueil ».</string>
+    <string name="onboarding_alive_title">Le garder éveillé</string>
+    <string name="onboarding_alive_body">Certains téléphones arrêtent les applications pour économiser la batterie. Un écran d\'accueil arrêté doit redémarrer à chaque retour, et c\'est lent.</string>
+    <string name="onboarding_battery_action">Ouvrir les réglages de batterie</string>
+    <string name="onboarding_battery_hint">Dans la liste, cherchez Lucent et choisissez « Ne pas autoriser » ou « Ne pas optimiser ».</string>
+    <string name="onboarding_battery_done">L\'optimisation de la batterie est désactivée pour Lucent</string>
+    <string name="onboarding_startup_action">Ouvrir les réglages de lancement</string>
+    <string name="onboarding_startup_hint_magic">Sur MagicOS : Paramètres › Applications › Lancement d\'application › Lucent › « Gérer manuellement », les trois interrupteurs allumés. Si cette page ne s\'ouvre pas, celle de Lucent s\'ouvre : cherchez-y « Lancement d\'application ».</string>
+    <string name="onboarding_startup_hint">Si votre téléphone a une page « démarrage automatique » ou « lancement d\'application », autorisez-y Lucent. Sinon, il n\'y a rien à faire.</string>
+    <string name="onboarding_recents_hint">Enfin, dans la vue des applications récentes, tirez la carte de Lucent vers le bas (ou touchez son cadenas) pour que « tout effacer » l\'épargne.</string>
+    <string name="onboarding_nav_title">Gestes ou boutons</string>
+    <string name="onboarding_nav_gestures">Avec les gestes : glisser vers le haut depuis le bord inférieur ramène à l\'accueil ; depuis une autre page, à la première. Glisser depuis un bord latéral referme ce qui est ouvert.</string>
+    <string name="onboarding_nav_buttons">Avec les trois boutons : Accueil et Retour font de même. Le dock se tient à l\'écart des boutons.</string>
+    <string name="onboarding_nav_limit">La vue des applications récentes reste celle du système : Android ne laisse pas un autre écran d\'accueil la remplacer.</string>
+    <string name="onboarding_ready_title">Quatre choses à savoir</string>
+    <string name="onboarding_tip_edit">Maintenez un endroit vide pour ranger les icônes, ajouter des widgets et ouvrir les réglages.</string>
+    <string name="onboarding_tip_search">Tirez vers le bas n\'importe où pour chercher une application.</string>
+    <string name="onboarding_tip_library">Après la dernière page, toutes les applications sont rangées dans la bibliothèque.</string>
+    <string name="onboarding_tip_menu">Maintenez une icône pour ses raccourcis.</string>
+    <string name="onboarding_ready_again">Cette configuration peut être relancée depuis les réglages.</string>
+    <string name="onboarding_skip">Passer</string>
+    <string name="onboarding_back">Retour</string>
+    <string name="onboarding_start">Commencer</string>
+    <string name="onboarding_continue">Continuer</string>
+    <string name="onboarding_finish">Terminer</string>
+    <string name="onboarding_again">Relancer la configuration</string>
 </resources>

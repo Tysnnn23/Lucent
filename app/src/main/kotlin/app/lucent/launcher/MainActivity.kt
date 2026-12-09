@@ -14,9 +14,11 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import app.lucent.launcher.glass.FrameMonitor
+import app.lucent.launcher.home.DeviceStatus
 import app.lucent.launcher.home.HomeScreen
 import app.lucent.launcher.home.HomeViewModel
 import app.lucent.launcher.system.DefaultHome
+import app.lucent.launcher.system.DeviceCare
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 
@@ -34,15 +36,15 @@ class MainActivity : ComponentActivity() {
     /** Emits every time the home screen comes back to the front. */
     private val resumes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
-    private val isDefaultHome = MutableStateFlow(false)
+    private val device = MutableStateFlow(DeviceStatus())
     private var roleRequestedAt = 0L
 
     private val roleRequest = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        isDefaultHome.value = DefaultHome.isDefault(this)
+        refreshDevice()
         // Some vendor skins close the system dialog at once without asking anything. Take the
         // user to the settings page where the home app is chosen instead of leaving them stuck.
         val closedAtOnce = SystemClock.elapsedRealtime() - roleRequestedAt < ROLE_DIALOG_MIN_MILLIS
-        if (!isDefaultHome.value && closedAtOnce) openHomeSettings()
+        if (!device.value.isDefaultHome && closedAtOnce) openHomeSettings()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -59,8 +61,10 @@ class MainActivity : ComponentActivity() {
                 frameMonitor = frameMonitor,
                 homePresses = homePresses,
                 resumes = resumes,
-                isDefaultHome = isDefaultHome,
+                device = device,
                 onRequestDefaultHome = ::requestDefaultHome,
+                onOpenBattery = { DeviceCare.open(this, DeviceCare.batteryIntents(this)) },
+                onOpenStartup = { DeviceCare.open(this, DeviceCare.startupIntents(this)) },
             )
         }
     }
@@ -75,7 +79,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        isDefaultHome.value = DefaultHome.isDefault(this)
+        refreshDevice()
         resumes.tryEmit(Unit)
     }
 
@@ -93,6 +97,15 @@ class MainActivity : ComponentActivity() {
         if (home && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
             homePresses.tryEmit(Unit)
         }
+    }
+
+    /** Looked at again on every return: the user may just have come back from the system's settings. */
+    private fun refreshDevice() {
+        device.value = DeviceStatus(
+            isDefaultHome = DefaultHome.isDefault(this),
+            batteryUnrestricted = DeviceCare.isBatteryUnrestricted(this),
+            isMagicOs = DeviceCare.isMagicOs(),
+        )
     }
 
     private fun requestDefaultHome() {

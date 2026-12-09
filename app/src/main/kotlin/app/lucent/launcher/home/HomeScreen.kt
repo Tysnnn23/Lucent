@@ -145,8 +145,10 @@ fun HomeScreen(
     frameMonitor: FrameMonitor,
     homePresses: Flow<Unit>,
     resumes: Flow<Unit>,
-    isDefaultHome: StateFlow<Boolean>,
+    device: StateFlow<DeviceStatus>,
     onRequestDefaultHome: () -> Unit,
+    onOpenBattery: () -> Unit,
+    onOpenStartup: () -> Unit,
 ) {
     // Stored settings load in a few milliseconds; until then the window stays black rather
     // than showing glass with the wrong look.
@@ -155,7 +157,8 @@ fun HomeScreen(
     val historyState by viewModel.historyState.collectAsStateWithLifecycle()
     val wallpaperImage by viewModel.wallpaperImage.collectAsStateWithLifecycle()
     val report by frameMonitor.report.collectAsStateWithLifecycle()
-    val defaultHome by isDefaultHome.collectAsStateWithLifecycle()
+    val deviceStatus by device.collectAsStateWithLifecycle()
+    val defaultHome = deviceStatus.isDefaultHome
     val dark = isSystemInDarkTheme()
     // A fixed tier applies at once; in Auto the governor's measured choice is used.
     val quality = settings.glass.qualityMode.fixedQuality() ?: report.quality
@@ -204,6 +207,7 @@ fun HomeScreen(
     }
     val panelVisible by remember { derivedStateOf { panel.value > 0.002f || panel.target > 0f } }
     val promptVisible by remember { derivedStateOf { prompt.value > 0.002f || prompt.target > 0f } }
+    var setupStep by rememberSaveable { mutableStateOf(OnboardingStep.Welcome) }
     val searchVisible by remember { derivedStateOf { search.value > 0.002f || search.target > 0f } }
     val cardVisible by remember { derivedStateOf { card.value > 0.002f || card.target > 0f } }
     val menuVisible by remember { derivedStateOf { menu.value > 0.002f || menu.target > 0f } }
@@ -329,7 +333,7 @@ fun HomeScreen(
         folder.animateTo(1f, LucentSprings.bouncy())
     }
     val closePanel = { panel.animateTo(0f, LucentSprings.snappy()) }
-    val dismissPrompt = { viewModel.update { it.copy(homePromptDismissed = true) } }
+    val finishSetup = { viewModel.update { it.copy(onboardingDone = true) } }
     val closeSearch = { search.animateTo(0f) }
     val closeMenu = { menu.animateTo(0f, LucentSprings.snappy()) }
     val closeSheet = { if (sheet.target > 0f) sheet.animateTo(0f, LucentSprings.snappy()) }
@@ -390,21 +394,33 @@ fun HomeScreen(
         }
     }
 
-    // Asked once, unprompted; afterwards the same choice lives in the settings panel.
-    val askToBeHome = !defaultHome && !settings.homePromptDismissed
-    LaunchedEffect(askToBeHome) { prompt.animateTo(if (askToBeHome) 1f else 0f) }
+    // The setup shows itself once, unprompted; afterwards it is run again from the settings.
+    val settingUp = !settings.onboardingDone
+    LaunchedEffect(settingUp) {
+        if (settingUp) setupStep = OnboardingStep.Welcome
+        prompt.animateTo(if (settingUp) 1f else 0f)
+    }
 
     // A home screen is the bottom of the back stack: Back only ever closes what is open.
     BackHandler(enabled = true) {
         when {
-            prompt.target > 0f -> dismissPrompt()
+            // Back goes one step back in the setup; it never leaves it by accident.
+            prompt.target > 0f -> setupStep = setupStep.previous()
+
             places.target > 0f -> closePlaces()
+
             panel.target > 0f -> closePanel()
+
             picker.target > 0f -> closePicker()
+
             menu.target > 0f -> closeMenu()
+
             search.target > 0f -> closeSearch()
+
             sheet.target > 0f -> closeSheet()
+
             folder.target > 0f -> closeFolder()
+
             session.editing -> stopEditing()
         }
     }
@@ -907,7 +923,13 @@ fun HomeScreen(
                         }
                     }
 
-                    Box(Modifier.fillMaxSize().graphicsLayer { diveLayer() }) {
+                    Box(
+                        Modifier.fillMaxSize().graphicsLayer {
+                            diveLayer()
+                            // The setup's card stands where the dock is: the dock makes way.
+                            alpha = (1f - prompt.value).coerceIn(0f, 1f)
+                        },
+                    ) {
                         Column(
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
@@ -1070,6 +1092,11 @@ fun HomeScreen(
                             closePanel()
                             places.animateTo(1f)
                         },
+                        onRunSetup = {
+                            closePanel()
+                            stopEditing()
+                            viewModel.update { it.copy(onboardingDone = false) }
+                        },
                         onSettings = viewModel::update,
                         onStress = { stress = it },
                         onPickPhoto = {
@@ -1115,7 +1142,18 @@ fun HomeScreen(
                 }
 
                 if (promptVisible) {
-                    DefaultHomePrompt(progress = prompt, onAccept = onRequestDefaultHome, onLater = dismissPrompt)
+                    Onboarding(
+                        progress = prompt,
+                        step = setupStep,
+                        settings = settings,
+                        device = deviceStatus,
+                        onSettings = viewModel::update,
+                        onRequestDefaultHome = onRequestDefaultHome,
+                        onOpenBattery = onOpenBattery,
+                        onOpenStartup = onOpenStartup,
+                        onStep = { setupStep = it },
+                        onDone = finishSetup,
+                    )
                 }
 
                 val launching = cardLaunch

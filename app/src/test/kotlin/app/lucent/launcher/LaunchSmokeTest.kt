@@ -8,6 +8,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.Process
 import android.os.SystemClock
+import android.provider.Settings
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.PixelCopy
@@ -25,6 +26,7 @@ import app.lucent.launcher.glass.GlassSettings
 import app.lucent.launcher.glass.QualityMode
 import app.lucent.launcher.home.HomeViewModel
 import app.lucent.launcher.home.HomeWidget
+import app.lucent.launcher.home.OnboardingStep
 import app.lucent.launcher.home.StoredItem
 import app.lucent.launcher.home.StoredLayout
 import app.lucent.launcher.home.WidgetKind
@@ -129,7 +131,7 @@ class LaunchSmokeTest {
      */
     private fun seedSettings(
         wallpaper: Wallpaper,
-        homePromptDismissed: Boolean = true,
+        onboardingDone: Boolean = true,
         folder: Boolean = false,
         parallax: Boolean = true,
         grid: GridSettings = GridSettings(),
@@ -145,7 +147,7 @@ class LaunchSmokeTest {
             grid = grid,
             icons = icons,
             weatherPlace = weatherPlace,
-            homePromptDismissed = homePromptDismissed,
+            onboardingDone = onboardingDone,
         )
         // Stores outlive a test in this JVM, so every run states the arrangement it starts from:
         // four docked apps, the rest in order, optionally with a folder in the sixth cell.
@@ -568,26 +570,93 @@ class LaunchSmokeTest {
     }
 
     @Test
-    fun `a first run asks to become the home screen and takes no for an answer`() {
+    fun `a first run walks through the setup, and every button of it does what it says`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         // Another app holds the home role, as on a phone where Lucent was just installed.
         shadowOf(context.getSystemService(RoleManager::class.java)).addAvailableRole(RoleManager.ROLE_HOME)
-        seedSettings(Wallpaper.Procedural(ShaderWallpaper.Aurora), homePromptDismissed = false)
+        seedSettings(Wallpaper.Procedural(ShaderWallpaper.Aurora), onboardingDone = false)
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
                 deliverFramesOnTheClock()
                 val density = activity.resources.displayMetrics.density
                 val height = activity.window.decorView.height
                 pump(1500)
-                val asking = capture(activity, "default-home-prompt")
+                awaitWallpaperMeasured(activity)
+                val model = ViewModelProvider(activity)[HomeViewModel::class.java]
+                val started = shadowOf(activity)
+                val next = 300f * density to height - 60f * density
+                val back = 100f * density to height - 60f * density
 
-                // "Not now", the lower of the two buttons.
-                tap(activity, 204f * density, 560f * density)
-                pump(1500)
-                val declined = capture(activity, "default-home-declined")
-                assertTrue("the prompt must go away", difference(asking, declined, 0, height) > 0.2f)
+                fun advance() {
+                    tap(activity, next.first, next.second)
+                    pump(1200)
+                }
+                val welcome = capture(activity, "setup-welcome")
+
+                // The look: a wallpaper and an icon mode chosen here are the settings themselves.
+                advance()
+                val look = capture(activity, "setup-look")
+                assertTrue("the next step replaces the first", difference(welcome, look, height / 2, height) > 0.1f)
+                tap(activity, 204f * density, 792f * density)
+                pump(800)
+                assertEquals("the middle segment is the dark look", IconMode.Dark, model.settings.value?.icons?.mode)
+                tap(activity, 119f * density, 646f * density)
+                pump(800)
+                assertEquals(
+                    "the second swatch is the second wallpaper",
+                    Wallpaper.Procedural(ShaderWallpaper.entries[1]),
+                    model.settings.value?.wallpaper,
+                )
+
+                // Back, the quiet button, returns to the step before.
+                val chosen = capture(activity, "setup-look-chosen")
+                tap(activity, back.first, back.second)
+                pump(1200)
+                val again = capture(activity, "setup-back")
+                assertTrue("back at the welcome", difference(chosen, again, height / 2, height) > 0.1f)
+                advance()
+
+                // Becoming the home screen asks the system, which is the only one who can say yes.
+                advance()
+                capture(activity, "setup-home")
+                tap(activity, 204f * density, 750f * density)
+                pump(600)
+                assertEquals(
+                    "android.app.role.action.REQUEST_ROLE",
+                    started.nextStartedActivityForResult?.intent?.action,
+                )
+
+                // Staying awake: each button opens the system's page for it.
+                advance()
+                capture(activity, "setup-keepalive")
+                tap(activity, 204f * density, 614f * density)
+                pump(600)
+                assertEquals(
+                    Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS,
+                    started.nextStartedActivity?.action,
+                )
+                tap(activity, 204f * density, 707f * density)
+                pump(600)
+                val launchPage = started.nextStartedActivity
+                assertTrue(
+                    "the launch page of the vendor, or failing that Lucent's own page",
+                    launchPage?.component?.packageName?.endsWith("systemmanager") == true ||
+                        launchPage?.action == Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                )
+
+                advance()
+                capture(activity, "setup-navigation")
+                advance()
+                capture(activity, "setup-ready")
+                assertEquals("not done before its last button", false, model.settings.value?.onboardingDone)
+
+                // "Done" leaves the setup for good: the dock is back, and it is remembered.
+                advance()
+                val after = capture(activity, "setup-after")
+                assertTrue("the card is gone", difference(look, after, height / 2, height) > 0.3f)
                 val stored = runBlocking { SettingsStore(context).settings.first() }
-                assertTrue("and must not come back on the next start", stored.homePromptDismissed)
+                assertTrue("and does not come back on the next start", stored.onboardingDone)
+                assertEquals(IconMode.Dark, stored.icons.mode)
             }
         }
     }
