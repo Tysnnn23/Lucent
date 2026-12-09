@@ -136,4 +136,43 @@ class HomeEditsTest {
         assertEquals(8, history.undo(9))
         assertNull(history.undo(8))
     }
+
+    @Test
+    fun `an app taken off the home screen leaves its place and can be put back`() {
+        val hidden = layout.hide(items[3].key)
+        assertFalse(hidden.holds(items[3].key))
+        assertEquals(setOf(items[3].key), hidden.hidden)
+        assertEquals(layout.keys() - items[3].key, hidden.keys())
+        // Hiding what is not there changes nothing.
+        assertEquals(hidden, hidden.hide(items[3].key))
+
+        val back = hidden.show(apps[3], capacity = 8)
+        assertTrue(back.holds(items[3].key))
+        assertEquals(emptySet<String>(), back.hidden)
+        assertEquals(items[3], back.pages.last().last())
+        assertEquals(back, back.show(apps[3], capacity = 8))
+    }
+
+    @Test
+    fun `hiding an app inside a folder empties the folder with it, and edits keep what is hidden`() {
+        val folder = HomeItem.Folder("f", listOf(apps[2], apps[3]))
+        val withFolder = HomeLayout(dock = items.take(2), pages = listOf(listOf(folder, items[4])))
+        val hidden = withFolder.hide(apps[2].key).hide(apps[3].key)
+        assertEquals(listOf(items[4]), hidden.pages.single())
+        assertEquals(setOf(apps[2].key, apps[3].key), hidden.hidden)
+
+        assertEquals(hidden.hidden, hidden.remove(items[4].key).hidden)
+        assertEquals(hidden.hidden, hidden.move(items[0].key, Slot.Page(0, 0), capacity = 8)!!.hidden)
+        assertEquals(hidden.hidden, hidden.merge(items[0].key, items[4].key, "n")!!.hidden)
+        assertEquals(hidden.hidden, hidden.fitted(1).withoutEmptyPages().hidden)
+    }
+
+    @Test
+    fun `an app put back onto a full last page starts a new one`() {
+        val hidden = layout.hide(items[11].key)
+        val back = hidden.show(apps[11], capacity = 4)
+        assertEquals(items[11], back.pages.last().last())
+        assertTrue(back.pages.all { it.size <= 4 })
+        assertEquals(layout.keys(), back.keys())
+    }
 }

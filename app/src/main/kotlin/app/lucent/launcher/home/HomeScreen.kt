@@ -181,6 +181,7 @@ fun HomeScreen(
     val card = rememberSpringValue(0f)
     val menu = rememberSpringValue(0f)
     val edit = rememberSpringValue(0f)
+    val sheet = rememberSpringValue(0f)
     val stressOffset = rememberSpringValue(0f)
     var cardLaunch by remember { mutableStateOf<CardLaunch?>(null) }
     // Coming back: the icons land in a wave that starts where the app was opened from.
@@ -204,6 +205,12 @@ fun HomeScreen(
     val cardVisible by remember { derivedStateOf { card.value > 0.002f || card.target > 0f } }
     val menuVisible by remember { derivedStateOf { menu.value > 0.002f || menu.target > 0f } }
     val editVisible by remember { derivedStateOf { edit.value > 0.002f || edit.target > 0f } }
+    val sheetVisible by remember { derivedStateOf { sheet.value > 0.002f || sheet.target > 0f } }
+    val library by viewModel.library.collectAsStateWithLifecycle()
+    val installedApps by viewModel.apps.collectAsStateWithLifecycle()
+    // The shelf of the library that is open, and where on screen it opened from.
+    var openShelf by remember { mutableStateOf<String?>(null) }
+    var shelfOrigin by remember { mutableStateOf(Rect.Zero) }
     val suggestions by viewModel.suggestions.collectAsStateWithLifecycle()
     val iconSize = settings.grid.iconSize.dp.dp
     val showLabels = settings.grid.showLabels
@@ -307,6 +314,7 @@ fun HomeScreen(
     val dismissPrompt = { viewModel.update { it.copy(homePromptDismissed = true) } }
     val closeSearch = { search.animateTo(0f) }
     val closeMenu = { menu.animateTo(0f, LucentSprings.snappy()) }
+    val closeSheet = { if (sheet.target > 0f) sheet.animateTo(0f, LucentSprings.snappy()) }
     val openPanel = { panel.animateTo(1f) }
     val startEditing = {
         if (!session.editing) {
@@ -323,18 +331,18 @@ fun HomeScreen(
     }
     // The opening is played here, by the home screen, on its own spring: a card in the icon's
     // colour grows out of the icon and the app fades in over it.
-    val playOpening: (AppEntry, Rect?, Boolean) -> Unit = { app, bounds, inFolder ->
-        cardLaunch = CardLaunch(bounds, viewModel.repository.cachedIcon(app, iconPx, iconStyle), app.key, inFolder)
+    val playOpening: (AppEntry, Rect?, LaunchOrigin) -> Unit = { app, bounds, from ->
+        cardLaunch = CardLaunch(bounds, viewModel.repository.cachedIcon(app, iconPx, iconStyle), app.key, from)
         divePivot = bounds?.center ?: Offset.Unspecified
         card.snapTo(0f)
         card.animateTo(1f, LucentSprings.launch())
         dive.animateTo(1f, LucentSprings.launch())
         launches++
     }
-    val launchFrom: (AppEntry, Rect?, Boolean) -> Unit = { app, bounds, inFolder ->
-        if (viewModel.launch(app, view, bounds?.toAndroidRect())) playOpening(app, bounds, inFolder)
+    val launchFrom: (AppEntry, Rect?, LaunchOrigin) -> Unit = { app, bounds, from ->
+        if (viewModel.launch(app, view, bounds?.toAndroidRect())) playOpening(app, bounds, from)
     }
-    val launch: (AppEntry, Rect?) -> Unit = { app, bounds -> launchFrom(app, bounds, false) }
+    val launch: (AppEntry, Rect?) -> Unit = { app, bounds -> launchFrom(app, bounds, LaunchOrigin.Page) }
 
     // The screen settles into place when it first appears and every time it comes back.
     LaunchedEffect(Unit) {
@@ -373,6 +381,7 @@ fun HomeScreen(
             panel.target > 0f -> closePanel()
             menu.target > 0f -> closeMenu()
             search.target > 0f -> closeSearch()
+            sheet.target > 0f -> closeSheet()
             folder.target > 0f -> closeFolder()
             session.editing -> stopEditing()
         }
@@ -383,9 +392,11 @@ fun HomeScreen(
                 folder.target > 0f ||
                 search.target > 0f ||
                 menu.target > 0f ||
+                sheet.target > 0f ||
                 session.editing
             if (somethingOpen) {
                 closePanel()
+                closeSheet()
                 closeFolder()
                 closeSearch()
                 closeMenu()
@@ -454,8 +465,9 @@ fun HomeScreen(
 
     // Render every icon in the background as soon as the app list is known, so no page ever
     // has to wait for its icons the first time it is swiped in.
-    LaunchedEffect(layout, iconPx, iconStyle) {
-        layout.apps.forEach { viewModel.repository.icon(it, iconPx, density, iconStyle) }
+    LaunchedEffect(installedApps, iconPx, iconStyle) {
+        // What is on the pages first: that is what is looked at first.
+        (layout.apps + installedApps).forEach { viewModel.repository.icon(it, iconPx, density, iconStyle) }
     }
 
     // Looked up when the panel opens: a pack may have been installed since the last time.
@@ -484,8 +496,10 @@ fun HomeScreen(
 
     val pullPx = with(density) { SearchPullDistance.toPx() }
 
-    // What pushes the pages back: an open folder, search or a menu, whichever is further along.
-    val recede: () -> Float = { max(max(folder.value, search.value), menu.value).coerceIn(0f, 1f) }
+    // What pushes the pages back: an open folder, shelf, search or menu, whichever is further along.
+    val recede: () -> Float = {
+        max(max(folder.value, search.value), max(menu.value, sheet.value)).coerceIn(0f, 1f)
+    }
 
     ProvideGlass(glass) {
         CompositionLocalProvider(
@@ -541,10 +555,15 @@ fun HomeScreen(
                 }
                 SideEffect { pageCount = pages.size }
                 val page = pagePosition.target.roundToInt().coerceIn(0, pages.lastIndex)
+                // The app library is the page after the last one. It is not something to arrange,
+                // so it steps aside while the pages are being edited.
+                val libraryPage = if (session.editing) -1 else pages.size
+                val pagerPages = pages.size + if (session.editing) 0 else 1
+                val onLibrary = libraryPage >= 0 && pagePosition.target.roundToInt() == libraryPage
 
-                LaunchedEffect(pages.size) {
-                    if (pagePosition.target > pages.lastIndex) {
-                        pagePosition.animateTo(pages.lastIndex.toFloat(), LucentSprings.page())
+                LaunchedEffect(pagerPages) {
+                    if (pagePosition.target > pagerPages - 1) {
+                        pagePosition.animateTo((pagerPages - 1).toFloat(), LucentSprings.page())
                     }
                 }
 
@@ -559,7 +578,12 @@ fun HomeScreen(
                 // Where the app that was opened lives now: in the folder it was opened from if
                 // that is still open, else its icon, or the folder holding it, on this screen.
                 val homeOf by rememberUpdatedState { opened: CardLaunch ->
-                    if (opened.inFolder && folder.target > 0f) {
+                    val stillThere = when (opened.from) {
+                        LaunchOrigin.Page -> false
+                        LaunchOrigin.Folder -> folder.target > 0f
+                        LaunchOrigin.Library -> onLibrary
+                    }
+                    if (stillThere) {
                         opened.bounds
                     } else {
                         (layout.dock + layout.items)
@@ -587,7 +611,7 @@ fun HomeScreen(
                         if (opened != null && home != null) {
                             // The system animates the app's window away; underneath, the card
                             // it grew from folds back into its icon.
-                            cardLaunch = CardLaunch(home, opened.icon, opened.key, opened.inFolder)
+                            cardLaunch = CardLaunch(home, opened.icon, opened.key, opened.from)
                             divePivot = home.center
                             card.snapTo(1f)
                             card.animateTo(0f, LucentSprings.launch())
@@ -636,6 +660,8 @@ fun HomeScreen(
                         geometry.dock.iconAt(position, shown.dock.size, slack)?.let { slot ->
                             return Touched(shown.dock[slot], geometry.dock.slotCenter(slot, shown.dock.size))
                         }
+                        // The library's icons answer for themselves: they are not arranged.
+                        if (onLibrary) return null
                         // A page still on its way has no icon to pick up yet.
                         if (abs(pagePosition.value - page) > 0.05f) return null
                         val index = grid.iconAt(position, slack) ?: return null
@@ -649,8 +675,9 @@ fun HomeScreen(
                         // tap still reaches whatever was tapped.
                         if (session.editing) return if (touched != null) HoldAnswer.Arm else HoldAnswer.Ignore
                         if (touched == null) {
-                            // Holding the wallpaper itself starts editing.
-                            if (folderVisible) return HoldAnswer.Ignore
+                            // Holding the wallpaper itself starts editing; the library has
+                            // nothing to edit, and its icons take their own holds.
+                            if (folderVisible || onLibrary) return HoldAnswer.Ignore
                             haptics.longPress()
                             startEditing()
                             return HoldAnswer.Claim
@@ -708,7 +735,10 @@ fun HomeScreen(
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .editGestures(enabled = !panelVisible && !searchVisible && !promptVisible, host = host),
+                        .editGestures(
+                            enabled = !panelVisible && !searchVisible && !promptVisible && !sheetVisible,
+                            host = host,
+                        ),
                 ) {
                     // Everything in this box is what floating glass (dock, open folder, panel) sees.
                     Box(Modifier.fillMaxSize().layerBackdrop(glass.contentBackdrop)) {
@@ -747,9 +777,9 @@ fun HomeScreen(
                             },
                         ) {
                             HomePager(
-                                pageCount = pages.size,
+                                pageCount = pagerPages,
                                 position = pagePosition,
-                                enabled = !stress && !folderVisible && !searchVisible && !menuVisible,
+                                enabled = !stress && !folderVisible && !searchVisible && !menuVisible && !sheetVisible,
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .padding(top = pageTop, bottom = pageBottom)
@@ -778,6 +808,25 @@ fun HomeScreen(
                                         }
                                     },
                             ) { index ->
+                                if (index == libraryPage) {
+                                    LibraryPage(
+                                        sections = library,
+                                        sidePadding = PageSidePadding,
+                                        lightText = glass.prefersLightTextAt(0f, 1f),
+                                        onLaunch = { app, bounds -> launchFrom(app, bounds, LaunchOrigin.Library) },
+                                        onMenu = { app, bounds ->
+                                            menuTarget = MenuTarget(app, bounds)
+                                            menu.animateTo(1f)
+                                        },
+                                        onOpen = { section, bounds ->
+                                            openShelf = section.id
+                                            shelfOrigin = bounds
+                                            haptics.tap()
+                                            sheet.animateTo(1f)
+                                        },
+                                    )
+                                    return@HomePager
+                                }
                                 HomePage(
                                     items = pages.getOrElse(index) { emptyList() },
                                     grid = grid,
@@ -805,7 +854,7 @@ fun HomeScreen(
                             // In edit mode the search pill hands its place to the edit controls.
                             Box(Modifier.fillMaxWidth().height(EditBarHeight), contentAlignment = Alignment.Center) {
                                 SearchPill(
-                                    pageCount = pages.size,
+                                    pageCount = pagerPages,
                                     position = pagePosition,
                                     hide = { max(recede(), edit.value) },
                                     enabled = !session.editing,
@@ -856,7 +905,22 @@ fun HomeScreen(
                             onDismiss = closeFolder,
                             // Caught on its way down, the folder opens again from where it is.
                             onReopen = { folder.animateTo(1f, LucentSprings.bouncy()) },
-                            onLaunch = { app, bounds -> launchFrom(app, bounds, true) },
+                            onLaunch = { app, bounds -> launchFrom(app, bounds, LaunchOrigin.Folder) },
+                        )
+                    }
+
+                    val shelf = library.firstOrNull { it.id == openShelf }
+                    if (sheetVisible && shelf != null) {
+                        LibrarySheet(
+                            progress = sheet,
+                            section = shelf,
+                            origin = shelfOrigin,
+                            onLaunch = { app, bounds -> launchFrom(app, bounds, LaunchOrigin.Library) },
+                            onMenu = { app, bounds ->
+                                menuTarget = MenuTarget(app, bounds)
+                                menu.animateTo(1f)
+                            },
+                            onDismiss = closeSheet,
                         )
                     }
 
@@ -868,15 +932,26 @@ fun HomeScreen(
                         ItemMenu(
                             progress = menu,
                             target = menuFor,
+                            onHome = layout.holds(menuFor.app.key),
                             onShortcut = { shortcut ->
                                 closeMenu()
                                 val bounds = menuFor.bounds
                                 if (viewModel.repository.launchShortcut(shortcut, view, bounds.toAndroidRect())) {
-                                    playOpening(menuFor.app, bounds, false)
+                                    playOpening(menuFor.app, bounds, LaunchOrigin.Page)
+                                }
+                            },
+                            onToggleHome = {
+                                closeMenu()
+                                haptics.confirm()
+                                if (layout.holds(menuFor.app.key)) {
+                                    viewModel.removeFromHome(menuFor.app)
+                                } else {
+                                    viewModel.addToHome(menuFor.app)
                                 }
                             },
                             onEditHome = {
                                 closeMenu()
+                                closeSheet()
                                 closeFolder()
                                 startEditing()
                             },

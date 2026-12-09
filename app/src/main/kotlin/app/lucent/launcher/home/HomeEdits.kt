@@ -1,5 +1,7 @@
 package app.lucent.launcher.home
 
+import app.lucent.launcher.apps.AppEntry
+
 /** A place an item can be put. */
 sealed interface Slot {
     /** [page] may be one past the last page: the item then starts a new page. */
@@ -33,7 +35,7 @@ fun HomeLayout.remove(key: String): HomeLayout {
             else -> item
         }
     }
-    return HomeLayout(dock.without(), pages.map { it.without() })
+    return copy(dock = dock.without(), pages = pages.map { it.without() })
 }
 
 /**
@@ -90,7 +92,7 @@ fun HomeLayout.merge(appKey: String, ontoKey: String, newFolderId: String): Home
     }
 
     fun List<HomeItem>.swap(): List<HomeItem> = map { if (it.key == ontoKey) merged else it }
-    return HomeLayout(without.dock.swap(), without.pages.map { it.swap() })
+    return without.copy(dock = without.dock.swap(), pages = without.pages.map { it.swap() })
 }
 
 /** Renames a folder; a blank name returns it to the default one. */
@@ -100,7 +102,27 @@ fun HomeLayout.renameFolder(id: String, name: String): HomeLayout {
     fun List<HomeItem>.renamed(): List<HomeItem> = map { item ->
         if (item is HomeItem.Folder && item.id == id) item.copy(name = clean) else item
     }
-    return HomeLayout(dock.renamed(), pages.map { it.renamed() })
+    return copy(dock = dock.renamed(), pages = pages.map { it.renamed() })
+}
+
+/** Whether the app [key] has a place on the home screen (the dock, a page or a folder). */
+fun HomeLayout.holds(key: String): Boolean = (dock + items).any { item -> item.apps().any { it.key == key } }
+
+/**
+ * Takes the app [key] off the home screen without uninstalling it: it leaves its page, dock
+ * or folder and is remembered as hidden, so that it is not dealt back onto a page.
+ */
+fun HomeLayout.hide(key: String): HomeLayout {
+    if (!holds(key)) return this
+    val without = remove(key)
+    return without.copy(hidden = without.hidden + key)
+}
+
+/** Puts [app] back on the home screen, at the end of the last page. */
+fun HomeLayout.show(app: AppEntry, capacity: Int): HomeLayout {
+    if (holds(app.key)) return this
+    val placed = insert(HomeItem.App(app), Slot.Page(pages.lastIndex, pages.last().size), capacity) ?: return this
+    return placed.copy(hidden = placed.hidden - app.key)
 }
 
 /** Drops pages left with nothing on them; one page always remains. */

@@ -115,7 +115,15 @@ class AppRepository(private val context: Context) : AppSource {
         launcherApps.getActivityList(null, Process.myUserHandle())
             .asSequence()
             .filter { it.componentName.packageName != context.packageName }
-            .map { AppEntry(it.componentName, it.user, it.label?.toString().orEmpty()) }
+            .map {
+                AppEntry(
+                    component = it.componentName,
+                    user = it.user,
+                    label = it.label?.toString().orEmpty(),
+                    installedAt = it.firstInstallTime,
+                    category = AppCategories.fromSystem(it.applicationInfo.category),
+                )
+            }
             .sortedWith { a, b -> collator.compare(a.label, b.label) }
             .toList()
     }

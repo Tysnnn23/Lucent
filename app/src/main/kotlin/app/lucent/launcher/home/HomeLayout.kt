@@ -20,8 +20,15 @@ sealed interface HomeItem {
 /**
  * Everything on the home screen: the dock, then pages the user arranges independently. On a
  * page, order (not coordinates) is the source of truth: items fill the grid row by row.
+ *
+ * @property hidden keys of the apps the user took off the home screen. They are still
+ * installed and still in the app library; they are simply not put back on a page.
  */
-data class HomeLayout(val dock: List<HomeItem> = emptyList(), val pages: List<List<HomeItem>> = listOf(emptyList())) {
+data class HomeLayout(
+    val dock: List<HomeItem> = emptyList(),
+    val pages: List<List<HomeItem>> = listOf(emptyList()),
+    val hidden: Set<String> = emptySet(),
+) {
     /** Every item on the pages, in reading order. */
     val items: List<HomeItem> get() = pages.flatten()
 

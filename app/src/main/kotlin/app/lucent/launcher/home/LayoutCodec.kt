@@ -3,7 +3,12 @@ package app.lucent.launcher.home
 import app.lucent.launcher.apps.AppEntry
 
 /** A layout as it is kept on disk: app keys instead of apps, which may have gone since. */
-data class StoredLayout(val dock: List<StoredItem>, val pages: List<List<StoredItem>>)
+data class StoredLayout(
+    val dock: List<StoredItem>,
+    val pages: List<List<StoredItem>>,
+    /** Keys of the apps taken off the home screen, in a fixed order so that equal layouts compare equal. */
+    val hidden: List<String> = emptyList(),
+)
 
 sealed interface StoredItem {
     data class App(val key: String) : StoredItem
@@ -16,13 +21,14 @@ fun HomeLayout.toStored(): StoredLayout {
         is HomeItem.App -> StoredItem.App(key)
         is HomeItem.Folder -> StoredItem.Folder(id, name, apps.map { it.key })
     }
-    return StoredLayout(dock.map { it.stored() }, pages.map { page -> page.map { it.stored() } })
+    return StoredLayout(dock.map { it.stored() }, pages.map { page -> page.map { it.stored() } }, hidden.sorted())
 }
 
 /**
  * Rebuilds a stored layout against the apps installed now: apps that went away leave, a
  * folder that lost everything leaves, and apps never seen before join the end of the last
- * page. Every installed app ends up on the home screen exactly once.
+ * page. Every installed app ends up on the home screen exactly once, except those the user
+ * took off it, which stay off.
  */
 fun reconcile(stored: StoredLayout, apps: List<AppEntry>): HomeLayout {
     val byKey = apps.associateBy { it.key }
@@ -47,10 +53,12 @@ fun reconcile(stored: StoredLayout, apps: List<AppEntry>): HomeLayout {
     val dock = stored.dock.mapNotNull { it.live() }
     val pages = stored.pages.map { page -> page.mapNotNull { it.live() } }.toMutableList()
     val overflow = dock.drop(DOCK_CAPACITY)
-    val fresh = overflow + apps.filterNot { it.key in placed }.map { HomeItem.App(it) }
+    // Hidden apps that are gone are forgotten: reinstalled, they come back like any new app.
+    val hidden = stored.hidden.filterTo(LinkedHashSet()) { it in byKey && it !in placed }
+    val fresh = overflow + apps.filterNot { it.key in placed || it.key in hidden }.map { HomeItem.App(it) }
     if (pages.isEmpty()) pages += emptyList<HomeItem>()
     if (fresh.isNotEmpty()) pages[pages.lastIndex] = pages.last() + fresh
-    return HomeLayout(dock.take(DOCK_CAPACITY), pages).withoutEmptyPages()
+    return HomeLayout(dock.take(DOCK_CAPACITY), pages, hidden).withoutEmptyPages()
 }
 
 /**
@@ -78,6 +86,7 @@ object LayoutCodec {
             appendLine("page")
             page.forEach(::item)
         }
+        layout.hidden.forEach { appendLine("hidden\t$it") }
     }
 
     /** Null when [text] is not a layout this version understands. */
@@ -86,6 +95,7 @@ object LayoutCodec {
         if (lines.firstOrNull() != HEADER) return null
         val dock = ArrayList<StoredItem>()
         val pages = ArrayList<MutableList<StoredItem>>()
+        val hidden = ArrayList<String>()
         var section: MutableList<StoredItem>? = null
         for (line in lines.drop(1)) {
             val fields = line.split('\t')
@@ -109,11 +119,13 @@ object LayoutCodec {
                     items[items.lastIndex] = folder.copy(keys = folder.keys + key)
                 }
 
+                "hidden" -> hidden += fields.getOrNull(1) ?: return null
+
                 // A record from a newer version: skipped rather than losing the whole layout.
                 else -> Unit
             }
         }
-        return StoredLayout(dock, pages)
+        return StoredLayout(dock, pages, hidden)
     }
 
     private fun escape(text: String) = text.replace("\\", "\\\\").replace("\t", "\\t").replace("\n", "\\n")

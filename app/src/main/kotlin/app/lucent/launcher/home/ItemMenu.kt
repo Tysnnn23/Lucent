@@ -67,12 +67,16 @@ private val Destructive = Color(0xFFFF5247)
 /**
  * The menu of an app's icon: the actions the app publishes, then Lucent's own. It opens next
  * to the icon, on whichever side has room, and grows out of the corner nearest to it.
+ *
+ * @param onHome the app has a place on the home screen (and can be taken off it).
  */
 @Composable
 internal fun ItemMenu(
     progress: SpringValue,
     target: MenuTarget,
+    onHome: Boolean,
     onShortcut: (AppShortcut) -> Unit,
+    onToggleHome: () -> Unit,
     onEditHome: () -> Unit,
     onAppInfo: () -> Unit,
     onUninstall: () -> Unit,
@@ -160,6 +164,11 @@ internal fun ItemMenu(
                         .drawBehind { drawRect(colors.onGlass.copy(alpha = 0.14f)) },
                 )
             }
+            // Leaving the home screen is not leaving the phone: the app stays in the library.
+            MenuRow(
+                label = stringResource(if (onHome) R.string.menu_remove_from_home else R.string.menu_add_to_home),
+                onClick = onToggleHome,
+            )
             MenuRow(label = stringResource(R.string.menu_edit_home), onClick = onEditHome)
             MenuRow(label = stringResource(R.string.menu_app_info), onClick = onAppInfo)
             if (removable) {

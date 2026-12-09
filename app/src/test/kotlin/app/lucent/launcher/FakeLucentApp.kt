@@ -32,7 +32,9 @@ class FakeLucentApp : LucentApp() {
 
         override suspend fun loadApps(): List<AppEntry> = (0 until APP_COUNT).map { index ->
             val name = names[index % names.size] + if (index >= names.size) " ${index / names.size + 1}" else ""
-            AppEntry(ComponentName("fake.app$index", "fake.app$index.Main"), Process.myUserHandle(), name)
+            // The first few say when they were installed, as apps do on a phone.
+            val installedAt = if (index < DATED_APPS) (index + 1) * 1_000L else 0L
+            AppEntry(ComponentName("fake.app$index", "fake.app$index.Main"), Process.myUserHandle(), name, installedAt)
         }
 
         private val icons = HashMap<String, RenderedIcon>()
@@ -80,6 +82,7 @@ class FakeLucentApp : LucentApp() {
 
     companion object {
         private const val APP_COUNT = 70
+        private const val DATED_APPS = 6
 
         /**
          * Static on purpose: androidx caches its view-model factory per process, so a second

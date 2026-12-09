@@ -89,4 +89,42 @@ class LayoutCodecTest {
         assertEquals(12, layout.apps.size)
         assertTrue(layout.pages[0].drop(1).all { it is HomeItem.App })
     }
+
+    @Test
+    fun `apps taken off the home screen are remembered, and stay off it`() {
+        val layout = HomeLayout(
+            dock = listOf(items[0]),
+            pages = listOf(items.subList(1, 6)),
+        ).hide(apps[2].key).hide(apps[0].key)
+        assertEquals(setOf(apps[0].key, apps[2].key), layout.hidden)
+        val stored = LayoutCodec.decode(LayoutCodec.encode(layout.toStored()))!!
+        assertEquals(layout.toStored(), stored)
+
+        // Six apps installed, two hidden: four on the pages, and a seventh that arrives joins them.
+        val back = reconcile(stored, apps.take(7))
+        assertEquals(layout.hidden, back.hidden)
+        assertEquals(listOf(items[1], items[3], items[4], items[5], items[6]), back.pages.single())
+        assertEquals(emptyList<HomeItem>(), back.dock)
+    }
+
+    @Test
+    fun `a hidden app that was uninstalled is forgotten, so that it returns like any new app`() {
+        val stored =
+            StoredLayout(
+                emptyList(),
+                listOf(listOf(StoredItem.App(apps[0].key))),
+                hidden = listOf(apps[1].key, "gone@0"),
+            )
+        assertEquals(setOf(apps[1].key), reconcile(stored, apps.take(2)).hidden)
+        val after = reconcile(stored, apps.take(1))
+        assertEquals(emptySet<String>(), after.hidden)
+        // Reinstalled later, it is dealt onto a page again.
+        assertEquals(listOf(items[0], items[1]), reconcile(after.toStored(), apps.take(2)).pages.single())
+    }
+
+    @Test
+    fun `a layout written before apps could be hidden still reads`() {
+        val decoded = LayoutCodec.decode("lucent-layout\t1\ndock\npage\napp\tk\n")!!
+        assertEquals(emptyList<String>(), decoded.hidden)
+    }
 }

@@ -12,6 +12,7 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.PixelCopy
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import app.lucent.launcher.data.GridSettings
@@ -22,8 +23,10 @@ import app.lucent.launcher.data.MotionSettings
 import app.lucent.launcher.data.SettingsStore
 import app.lucent.launcher.glass.GlassSettings
 import app.lucent.launcher.glass.QualityMode
+import app.lucent.launcher.home.HomeViewModel
 import app.lucent.launcher.home.StoredItem
 import app.lucent.launcher.home.StoredLayout
+import app.lucent.launcher.home.holds
 import app.lucent.launcher.icons.IconMode
 import app.lucent.launcher.icons.IconPackInfo
 import app.lucent.launcher.icons.IconStyle
@@ -429,8 +432,8 @@ class LaunchSmokeTest {
                 assertEquals("holding an icon must not open the app", 0, launched.size)
                 assertTrue("the menu must show", difference(home, menu, 0, height / 2) > 0.2f)
 
-                // "App info", the second of Lucent's own rows.
-                tap(activity, 150f * density, 272f * density)
+                // "App info", the third of Lucent's own rows.
+                tap(activity, 150f * density, 318f * density)
                 pump(1500)
                 assertEquals(listOf(appKey(4)), info.map { it.key })
                 val closed = capture(activity, "menu-after-info")
@@ -717,6 +720,74 @@ class LaunchSmokeTest {
             }
         } finally {
             FakeLucentApp.iconPacks = emptyList()
+        }
+    }
+
+    @Test
+    fun `the app library follows the last page, opens its shelves, and takes apps off the home screen`() {
+        seedSettings(Wallpaper.Procedural(ShaderWallpaper.Abyss))
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                deliverFramesOnTheClock()
+                val density = activity.resources.displayMetrics.density
+                val width = activity.window.decorView.width.toFloat()
+                val launched = FakeLucentApp.launched.apply { clear() }
+                pump(1500)
+                val lastPage = run {
+                    repeat(2) {
+                        swipe(activity, width * 0.8f, width * 0.2f, 300f * density)
+                        pump(900)
+                    }
+                    capture(activity, "library-last-page")
+                }
+                swipe(activity, width * 0.8f, width * 0.2f, 300f * density)
+                pump(900)
+                val library = capture(activity, "library")
+                assertTrue(
+                    "the library is a page of its own",
+                    difference(lastPage, library, 0, library.height / 2) > 0.3f,
+                )
+
+                // What the shelves hold is known to the screen's model; where they are drawn is
+                // fixed: two cards to a row, four cells to a card.
+                val shelves = ViewModelProvider(activity)[HomeViewModel::class.java].library.value
+
+                fun cell(shelf: Int, cell: Int): Pair<Float, Float> {
+                    val left = 18f + shelf % 2 * 193.3f + if (cell % 2 == 0) 46f else 132.7f
+                    val top = 70f + shelf / 2 * 216.3f + if (cell < 2) 45f else 132f
+                    return left * density to top * density
+                }
+
+                // The gathered icons open the whole shelf.
+                val big = shelves.indexOfFirst { it.apps.size > 4 }
+                assertTrue("a shelf with more than four apps is in view", big in 0 until 6)
+                cell(big, 3).let { (x, y) -> tap(activity, x, y) }
+                pump(1500)
+                val sheet = capture(activity, "library-shelf")
+                assertTrue("the shelf opens", difference(library, sheet, 0, sheet.height) > 0.3f)
+
+                // Holding an icon of the shelf opens its menu, which can take the app off the
+                // home screen. It stays installed, and stays in the library.
+                val model = ViewModelProvider(activity)[HomeViewModel::class.java]
+                val app = shelves[big].apps[0]
+                assertTrue(model.layout.value.holds(app.key))
+                longPress(activity, 68f * density, 358f * density)
+                pump(1200)
+                capture(activity, "library-menu")
+                tap(activity, 153f * density, 529f * density)
+                pump(1500)
+                assertTrue("the app left the home screen", !model.layout.value.holds(app.key))
+                assertEquals(setOf(app.key), model.layout.value.hidden)
+                assertTrue("it is still in the library", model.library.value.any { shelf -> app in shelf.apps })
+                assertEquals("and that is remembered", listOf(app.key), storedLayout().hidden)
+
+                // Back closes the shelf; a large icon of a card then opens its app.
+                activity.onBackPressedDispatcher.onBackPressed()
+                pump(1500)
+                cell(0, 0).let { (x, y) -> tap(activity, x, y) }
+                pump(300)
+                assertEquals(listOf(shelves[0].apps[0].key), launched.map { it.key })
+            }
         }
     }
 

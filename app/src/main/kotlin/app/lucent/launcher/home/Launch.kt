@@ -30,10 +30,22 @@ import kotlin.math.roundToInt
  * and what it looks like.
  *
  * @property key the app, so that its icon can be found again when the screen comes back.
- * @property inFolder the icon was inside an open folder, which [bounds] only stays true for
- *   while that folder is open.
+ * @property from where the icon was; outside the pages, [bounds] only stays true for as long
+ *   as that place is still on screen.
  */
-internal class CardLaunch(val bounds: Rect?, val icon: RenderedIcon?, val key: String, val inFolder: Boolean)
+internal class CardLaunch(val bounds: Rect?, val icon: RenderedIcon?, val key: String, val from: LaunchOrigin)
+
+/** Where on the home screen an app was opened from. */
+internal enum class LaunchOrigin {
+    /** A page, the dock, search or a menu: the app's icon is looked up again on the way back. */
+    Page,
+
+    /** Inside an open folder. */
+    Folder,
+
+    /** The app library, or a shelf opened from it. */
+    Library,
+}
 
 private val NeutralCard = Color(0xFF1C1C1E)
 

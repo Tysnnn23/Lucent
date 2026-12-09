@@ -72,7 +72,7 @@ class AppSearch(apps: List<AppEntry>) {
 
 /**
  * Apps to offer before anything is typed: the ones opened most often from Lucent, then the
- * rest in home-screen order so the row is never empty.
+ * rest in the order given so the row is never empty.
  */
 fun suggestedApps(apps: List<AppEntry>, launchCounts: Map<String, Int>, limit: Int = AppSearch.DEFAULT_LIMIT) =
     apps.withIndex()

@@ -64,10 +64,19 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     private val usage = UsageStore(application)
     private val searchIndex = MutableStateFlow(AppSearch(emptyList()))
+    private val installed = MutableStateFlow(emptyList<AppEntry>())
+
+    /** Every installed app, on the home screen or not, in alphabetical order. */
+    val apps: StateFlow<List<AppEntry>> = installed.asStateFlow()
 
     /** Offered by search before anything is typed. */
-    val suggestions: StateFlow<List<AppEntry>> = combine(arrangement, usage.launchCounts) { layout, counts ->
-        suggestedApps(layout?.apps.orEmpty(), counts)
+    val suggestions: StateFlow<List<AppEntry>> = combine(installed, usage.launchCounts) { apps, counts ->
+        suggestedApps(apps, counts)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    /** The app library: every installed app on its shelf. */
+    val library: StateFlow<List<LibrarySection>> = combine(installed, usage.launchCounts) { apps, counts ->
+        buildLibrary(apps, counts)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     private val mutableWallpaperImage = MutableStateFlow<ImageBitmap?>(null)
@@ -122,9 +131,13 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                 publishHistory()
             }
             // Coming home asks for this every time; when nothing changed, nothing is rebuilt.
+            if (installed.value != apps) {
+                installed.value = apps
+                // Search finds every app, including those taken off the home screen.
+                searchIndex.value = AppSearch(apps)
+            }
             if (arrangement.value == layout) return@launch
             arrangement.value = layout
-            searchIndex.value = AppSearch(layout.apps)
         }
     }
 
@@ -158,6 +171,12 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         history.clear()
         publishHistory()
     }
+
+    /** Takes [app] off the home screen; it stays installed and stays in the app library. */
+    fun removeFromHome(app: AppEntry) = arrangement.update { layout.value.hide(app.key).withoutEmptyPages() }
+
+    /** Puts [app] back on the home screen, at the end of the last page. */
+    fun addToHome(app: AppEntry) = arrangement.update { layout.value.show(app, pageCapacity.value) }
 
     fun renameFolder(id: String, name: String) = commitLayout(layout.value.renameFolder(id, name))
 
