@@ -28,6 +28,12 @@
     <string name="stress_test">Stress test</string>
     <string name="show_frame_meter">Show frame rate</string>
     <string name="meter_active">%1$d fps · p95 %2$s ms · %3$d%% late · %4$s</string>
+    <string name="grid_title">Grid</string>
+    <string name="grid_columns">%1$d columns</string>
+    <string name="grid_icons_small">Small icons</string>
+    <string name="grid_icons_medium">Medium</string>
+    <string name="grid_icons_large">Large</string>
+    <string name="grid_labels">Names under icons</string>
     <string name="motion_title">Motion</string>
     <string name="motion_parallax">Wallpaper drifts with pages</string>
     <string name="motion_tilt_reflections">Reflections follow tilt</string>

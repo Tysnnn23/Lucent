@@ -49,4 +49,26 @@ class LuminanceTest {
         assertTrue(Luminance.prefersLightContent(Luminance.ofSurface(backdrop = 0.95f, darkGlass)))
         assertFalse(Luminance.prefersLightContent(Luminance.ofSurface(backdrop = 0.05f, lightGlass)))
     }
+
+    @Test
+    fun `a picture is measured row by row`() {
+        val white = 0xFFFFFFFF.toInt()
+        val black = 0xFF000000.toInt()
+        // Two bright rows over two dark ones, three pixels wide.
+        val pixels = IntArray(12) { if (it < 6) white else black }
+        val rows = Luminance.rows(pixels, width = 3, height = 4)
+        assertEquals(listOf(1f, 1f, 0f, 0f), rows.toList())
+        assertEquals("the top half is bright", 1f, Luminance.band(rows, 0f, 0.49f), 0f)
+        assertEquals("the bottom half is dark", 0f, Luminance.band(rows, 0.5f, 1f), 0f)
+        assertEquals("across both it is in between", 0.5f, Luminance.band(rows, 0f, 1f), 0f)
+    }
+
+    @Test
+    fun `a band thinner than a row, or off the picture, still has an answer`() {
+        val rows = floatArrayOf(0.2f, 0.8f)
+        assertEquals(0.8f, Luminance.band(rows, 0.6f, 0.61f), 0f)
+        assertEquals(0.2f, Luminance.band(rows, -3f, 0f), 0f)
+        assertEquals(0.8f, Luminance.band(rows, 1f, 9f), 0f)
+        assertEquals(0f, Luminance.band(FloatArray(0), 0f, 1f), 0f)
+    }
 }

@@ -17,6 +17,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -37,9 +38,11 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.lucent.launcher.R
 import app.lucent.launcher.apps.AppEntry
+import app.lucent.launcher.glass.LocalGlass
 import app.lucent.launcher.icons.AppIcon
 import app.lucent.launcher.icons.LocalAppRepository
 import app.lucent.launcher.motion.LucentSprings
@@ -48,11 +51,19 @@ import app.lucent.launcher.ui.LucentType
 import kotlin.math.cos
 import kotlin.math.sin
 
+/** The size icons are designed at; inside folders, search and menus they always have it. */
 internal val IconSize = 60.dp
 internal val LabelGap = 6.dp
+private val LabelHeight = 16.dp
 
-/** Height reserved for an icon with its caption; the pair is centred in its cell. */
-internal val CellContentHeight = IconSize + LabelGap + 16.dp
+/** The size of icons on the pages and in the dock, which the user chooses. */
+internal val LocalIconSize = compositionLocalOf { IconSize }
+
+/** Height reserved for an icon and its caption, if it has one; they are centred in their cell. */
+internal fun cellContentHeight(icon: Dp, labels: Boolean): Dp = if (labels) icon + LabelGap + LabelHeight else icon
+
+/** Height one row of the grid needs: the icon, its caption and the breathing room between rows. */
+internal fun rowPitch(icon: Dp, labels: Boolean): Dp = cellContentHeight(icon, labels) + 18.dp
 
 private val BadgeSize = 22.dp
 private val BadgeOverhang = 7.dp
@@ -105,11 +116,12 @@ internal fun LaunchableIcon(
     onLaunch: (AppEntry, Rect?) -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    size: Dp = IconSize,
 ) {
     val coordinates = remember { arrayOfNulls<LayoutCoordinates>(1) }
     AppIcon(
         app = app,
-        size = IconSize,
+        size = size,
         modifier = modifier
             .pressable(enabled = enabled) {
                 onLaunch(app, coordinates[0]?.takeIf { it.isAttached }?.boundsInWindow())
@@ -139,7 +151,7 @@ internal fun ItemIcon(
     onFolderClick: (HomeItem.Folder, Rect) -> Unit,
 ) {
     when (item) {
-        is HomeItem.App -> LaunchableIcon(item.entry, onLaunch, enabled = !editing)
+        is HomeItem.App -> LaunchableIcon(item.entry, onLaunch, enabled = !editing, size = LocalIconSize.current)
 
         is HomeItem.Folder -> FolderTile(
             apps = item.apps,
@@ -165,15 +177,19 @@ internal fun HomePage(
     editing: Boolean,
     visuals: EditVisuals,
     wave: ReturnWave,
+    showLabels: Boolean,
     hiddenFolder: () -> String?,
     onLaunch: (AppEntry, Rect?) -> Unit,
     onFolderClick: (HomeItem.Folder, Rect) -> Unit,
     onUninstall: (AppEntry) -> Unit,
 ) {
     val density = LocalDensity.current
+    val glass = LocalGlass.current
     val cellWidth = with(density) { grid.cellWidth.toDp() }
     val cellHeight = with(density) { grid.cellHeight.toDp() }
     val iconTop = with(density) { grid.iconTop.toDp() }
+    val labelOffset = with(density) { (LocalIconSize.current + LabelGap).toPx() }
+    val labelHeight = with(density) { LabelHeight.toPx() }
     Box(Modifier.fillMaxSize()) {
         items.forEachIndexed { index, item ->
             key(item.key) {
@@ -197,14 +213,22 @@ internal fun HomePage(
                         ItemIcon(item, editing, hiddenFolder, onLaunch, onFolderClick)
                         if (editing && item is HomeItem.App) UninstallBadge(item.entry, onUninstall)
                     }
-                    Spacer(Modifier.height(LabelGap))
-                    IconLabel(
-                        text = when (item) {
-                            is HomeItem.App -> item.entry.label
-                            is HomeItem.Folder -> folderName(item)
-                        },
-                        modifier = Modifier.padding(horizontal = 2.dp),
-                    )
+                    if (showLabels) {
+                        // A caption is written in the ink that reads on its own stretch of
+                        // wallpaper: light on dark, dark on light.
+                        val top = grid.top + grid.cellOrigin(index).y + grid.iconTop + labelOffset
+                        val screen = glass.rootSize.height.coerceAtLeast(1)
+                        val light = glass.prefersLightTextAt(top / screen, (top + labelHeight) / screen)
+                        Spacer(Modifier.height(LabelGap))
+                        IconLabel(
+                            text = when (item) {
+                                is HomeItem.App -> item.entry.label
+                                is HomeItem.Folder -> folderName(item)
+                            },
+                            modifier = Modifier.padding(horizontal = 2.dp),
+                            style = if (light) LucentType.iconLabel else LucentType.iconLabelDark,
+                        )
+                    }
                 }
             }
         }

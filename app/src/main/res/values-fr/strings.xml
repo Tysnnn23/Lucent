@@ -26,6 +26,12 @@
     <string name="stress_test">Test de charge</string>
     <string name="show_frame_meter">Afficher les fps</string>
     <string name="meter_active">%1$d fps · p95 %2$s ms · %3$d %% en retard · %4$s</string>
+    <string name="grid_title">Grille</string>
+    <string name="grid_columns">%1$d colonnes</string>
+    <string name="grid_icons_small">Petites icônes</string>
+    <string name="grid_icons_medium">Moyennes</string>
+    <string name="grid_icons_large">Grandes</string>
+    <string name="grid_labels">Noms sous les icônes</string>
     <string name="motion_title">Mouvement</string>
     <string name="motion_parallax">Le fond glisse avec les pages</string>
     <string name="motion_tilt_reflections">Reflets selon l\'inclinaison</string>

@@ -103,6 +103,7 @@ fun WallpaperLayer(
         // back to the cheapest live tier instead (see GlassEnvironment.spec).
         glass.staticImage = blurred?.image
         if (blurred != null) glass.wallpaperLuminance = blurred.luminance
+        glass.wallpaperRows = blurred?.rows
     }
 }
 
@@ -145,7 +146,7 @@ internal object StaticBlur {
     private const val TARGET_WIDTH = 96
     private const val RADIUS = 3
 
-    class Result(val image: ImageBitmap, val luminance: Float)
+    class Result(val image: ImageBitmap, val luminance: Float, val rows: FloatArray)
 
     /** @param visibleWidth width of the middle part of [snapshot] to keep; all of it by default. */
     fun from(snapshot: Bitmap, visibleWidth: Int = snapshot.width): Result {
@@ -178,6 +179,6 @@ internal object StaticBlur {
         if (small !== software) small.recycle()
         BoxBlur.blur(pixels, width, height, RADIUS)
         val image = Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888).asImageBitmap()
-        return Result(image, Luminance.average(pixels))
+        return Result(image, Luminance.average(pixels), Luminance.rows(pixels, width, height))
     }
 }

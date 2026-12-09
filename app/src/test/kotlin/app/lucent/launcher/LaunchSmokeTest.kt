@@ -14,6 +14,8 @@ import android.view.PixelCopy
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
+import app.lucent.launcher.data.GridSettings
+import app.lucent.launcher.data.IconScale
 import app.lucent.launcher.data.LayoutStore
 import app.lucent.launcher.data.LucentSettings
 import app.lucent.launcher.data.MotionSettings
@@ -74,6 +76,19 @@ class LaunchSmokeTest {
         }
     }
 
+    /**
+     * Lets the wallpaper be measured and blurred. That starts with the wallpaper's first real
+     * draw, which on the JVM only a capture provokes, and ends on another thread, in real
+     * time, which the frame clock does not provide.
+     */
+    private fun awaitWallpaperMeasured(activity: MainActivity) {
+        capture(activity, "warm-up")
+        repeat(8) {
+            Thread.sleep(50)
+            pump(100)
+        }
+    }
+
     private fun capture(activity: MainActivity, name: String): Bitmap {
         val view = activity.window.decorView
         val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
@@ -104,12 +119,14 @@ class LaunchSmokeTest {
         homePromptDismissed: Boolean = true,
         folder: Boolean = false,
         parallax: Boolean = true,
+        grid: GridSettings = GridSettings(),
     ) = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val settings = LucentSettings(
             glass = GlassSettings(transparency = 0.3f, qualityMode = QualityMode.Static),
             wallpaper = wallpaper,
             motion = MotionSettings(parallax = parallax),
+            grid = grid,
             homePromptDismissed = homePromptDismissed,
         )
         // Stores outlive a test in this JVM, so every run states the arrangement it starts from:
@@ -580,6 +597,7 @@ class LaunchSmokeTest {
             scenario.onActivity { activity ->
                 deliverFramesOnTheClock()
                 pump(1200)
+                awaitWallpaperMeasured(activity)
                 val shot = capture(activity, "static-photo")
                 val density = activity.resources.displayMetrics.density
                 // Below the grid, above the dock: the sharp wallpaper is one band colour or the other.
@@ -588,6 +606,75 @@ class LaunchSmokeTest {
                 val dock = blendedShare(shot, x = shot.width / 2, fromDp = 800, toDp = 870, density)
                 assertTrue("sharp wallpaper expected outside glass, blended share $open", open < 0.15f)
                 assertTrue("blurred wallpaper expected behind the dock, blended share $dock", dock > 0.5f)
+            }
+        }
+    }
+
+    private fun photoWallpaper(color: (y: Int) -> Int) {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val picture = Bitmap.createBitmap(408, 900, Bitmap.Config.ARGB_8888).apply {
+            for (y in 0 until height) {
+                val row = color(y)
+                for (x in 0 until width) setPixel(x, y, row)
+            }
+        }
+        File(context.filesDir, "wallpaper.jpg").outputStream().use {
+            picture.compress(Bitmap.CompressFormat.JPEG, 95, it)
+        }
+    }
+
+    /** Darkest and lightest pixel of a caption, read along the row through its middle. */
+    private fun captionInk(shot: Bitmap, centerXDp: Float, yDp: Float, density: Float): Pair<Int, Int> {
+        val y = (yDp * density).toInt()
+        val from = ((centerXDp - 26f) * density).toInt()
+        val to = ((centerXDp + 26f) * density).toInt()
+        val lumas = (from..to).map { x ->
+            val pixel = shot.getPixel(x, y)
+            (Color.red(pixel) * 0.2126f + Color.green(pixel) * 0.7152f + Color.blue(pixel) * 0.0722f).toInt()
+        }
+        return lumas.min() to lumas.max()
+    }
+
+    @Test
+    fun `captions are written in the ink that reads on their stretch of wallpaper`() {
+        // Bright at the top, dark at the bottom: one screen needs both inks.
+        photoWallpaper { y -> if (y < 450) 0xFFF4F1EA.toInt() else 0xFF14161C.toInt() }
+        seedSettings(Wallpaper.Image(version = 2))
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                deliverFramesOnTheClock()
+                pump(1500)
+                awaitWallpaperMeasured(activity)
+                val shot = capture(activity, "captions-two-inks")
+                val density = activity.resources.displayMetrics.density
+                // First row's captions sit on the bright half, the last row's on the dark half.
+                val (topDarkest, _) = captionInk(shot, centerXDp = 61f, yDp = 96f, density)
+                val (_, bottomLightest) = captionInk(shot, centerXDp = 61f, yDp = 737f, density)
+                assertTrue("dark ink expected on the bright half, darkest was $topDarkest", topDarkest < 90)
+                assertTrue("light ink expected on the dark half, lightest was $bottomLightest", bottomLightest > 180)
+            }
+        }
+    }
+
+    @Test
+    fun `the grid takes five columns, other icon sizes and no captions`() {
+        seedSettings(
+            Wallpaper.Procedural(ShaderWallpaper.Abyss),
+            grid = GridSettings(columns = 5, iconSize = IconScale.Small, showLabels = false),
+        )
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                deliverFramesOnTheClock()
+                val density = activity.resources.displayMetrics.density
+                val width = activity.window.decorView.width
+                val launched = FakeLucentApp.launched.apply { clear() }
+                pump(1500)
+                capture(activity, "grid-five-small")
+                // The fifth column of the first row holds the fifth app of the page.
+                val cell = (width - 28f * density) / 5f
+                tap(activity, 14f * density + cell * 4.5f, 48f * density)
+                pump(200)
+                assertEquals(listOf(appKey(8)), launched.map { it.key })
             }
         }
     }

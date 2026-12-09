@@ -98,7 +98,7 @@ internal fun ItemMenu(
         // The icon stays sharp above the receded home screen: it is what the menu is about.
         AppIcon(
             app = target.app,
-            size = IconSize,
+            size = LocalIconSize.current,
             modifier = Modifier
                 .layout { measurable, constraints ->
                     val placeable = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))

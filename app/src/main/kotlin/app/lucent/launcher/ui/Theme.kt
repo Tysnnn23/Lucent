@@ -63,6 +63,12 @@ object LucentType {
         shadow = Shadow(color = Color.Black.copy(alpha = 0.45f), offset = Offset(0f, 1f), blurRadius = 4f),
     )
 
+    /** The same caption for a bright wallpaper: dark ink, with a pale halo instead of a shadow. */
+    val iconLabelDark = iconLabel.copy(
+        color = Color(0xFF16161A),
+        shadow = Shadow(color = Color.White.copy(alpha = 0.55f), offset = Offset.Zero, blurRadius = 5f),
+    )
+
     val title = TextStyle(fontFamily = Inter, fontWeight = FontWeight.SemiBold, fontSize = 20.sp, lineHeight = 24.sp)
 
     val body = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Normal, fontSize = 15.sp, lineHeight = 20.sp)
@@ -73,6 +79,13 @@ object LucentType {
 
     /** Tabular figures so live numbers do not jitter sideways. */
     val meter = caption.copy(fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum")
+
+    /** The folder's name over a bright wallpaper. */
+    val folderTitleDark: TextStyle
+        get() = folderTitle.copy(
+            color = Color(0xFF16161A),
+            shadow = Shadow(color = Color.White.copy(alpha = 0.5f), offset = Offset.Zero, blurRadius = 8f),
+        )
 
     val folderTitle = TextStyle(
         fontFamily = Inter,

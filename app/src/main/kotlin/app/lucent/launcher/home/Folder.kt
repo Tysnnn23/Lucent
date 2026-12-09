@@ -33,6 +33,7 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
@@ -46,6 +47,7 @@ import androidx.compose.ui.util.lerp
 import app.lucent.launcher.R
 import app.lucent.launcher.apps.AppEntry
 import app.lucent.launcher.glass.GlassSource
+import app.lucent.launcher.glass.LocalGlass
 import app.lucent.launcher.glass.glass
 import app.lucent.launcher.icons.AppIcon
 import app.lucent.launcher.icons.IconShape
@@ -71,6 +73,9 @@ private val FolderPanelWidth = 300.dp
 private val FolderPanelRadius = 40.dp
 private const val FOLDER_COLUMNS = 3
 
+/** How much the screen is darkened behind an open folder. */
+private const val FOLDER_SCRIM = 0.18f
+
 /** The closed folder: a glass tile showing its first nine apps in miniature. */
 @Composable
 internal fun FolderTile(
@@ -80,7 +85,8 @@ internal fun FolderTile(
     onClick: (Rect) -> Unit,
 ) {
     val coordinates = remember { arrayOfNulls<LayoutCoordinates>(1) }
-    val shape = remember { IconShape.shape(IconSize) }
+    val size = LocalIconSize.current
+    val shape = remember(size) { IconShape.shape(size) }
     Box(
         Modifier
             // While the overlay is up it *is* the folder; the tile steps aside.
@@ -89,7 +95,7 @@ internal fun FolderTile(
             .pressable(pressedScale = 0.94f, enabled = enabled) {
                 coordinates[0]?.takeIf { it.isAttached }?.let { onClick(it.boundsInRoot()) }
             }
-            .size(IconSize)
+            .size(size)
             .glass(shape = { shape }, source = GlassSource.Wallpaper, castShadow = false),
     ) {
         FolderContents(apps = apps, progress = { 0f }, onLaunch = null, modifier = Modifier.fillMaxSize())
@@ -201,7 +207,17 @@ internal fun FolderOverlay(
     onReopen: () -> Unit,
     onLaunch: (AppEntry, Rect?) -> Unit,
 ) {
-    val tileRadius = IconSize * IconShape.CORNER_RATIO
+    val glass = LocalGlass.current
+    val density = LocalDensity.current
+    // The tile it opens from has the size the user gave the icons.
+    val tileRadius = with(density) { (tileBounds.width * IconShape.CORNER_RATIO).toDp() }
+    // The name is written on the dimmed wallpaper above the panel, in the ink that reads there.
+    val lightTitle = remember(glass.wallpaperRows, glass.wallpaperLuminance, glass.rootSize) {
+        val screen = glass.rootSize.height.coerceAtLeast(1).toFloat()
+        val panelTop = folderPanelRect(glass.rootSize, density).top
+        val titleTop = panelTop - with(density) { 60.dp.toPx() }
+        glass.prefersLightTextAt(titleTop / screen, panelTop / screen, dimmed = FOLDER_SCRIM)
+    }
     val defaultName = stringResource(R.string.folder_default_name)
     val focusManager = LocalFocusManager.current
     var name by remember(folder.id) { mutableStateOf(folder.name ?: defaultName) }
@@ -216,14 +232,14 @@ internal fun FolderOverlay(
                     onDismiss()
                 }
             }
-            .drawBehind { drawRect(Color.Black.copy(alpha = 0.18f * progress.value.coerceIn(0f, 1f))) },
+            .drawBehind { drawRect(Color.Black.copy(alpha = FOLDER_SCRIM * progress.value.coerceIn(0f, 1f))) },
     ) {
         BasicTextField(
             value = name,
             onValueChange = { name = it.replace("\n", "") },
             singleLine = true,
-            textStyle = LucentType.folderTitle,
-            cursorBrush = SolidColor(Color.White),
+            textStyle = if (lightTitle) LucentType.folderTitle else LucentType.folderTitleDark,
+            cursorBrush = SolidColor(if (lightTitle) Color.White else Color(0xFF16161A)),
             keyboardOptions = KeyboardOptions(
                 capitalization = KeyboardCapitalization.Sentences,
                 imeAction = ImeAction.Done,

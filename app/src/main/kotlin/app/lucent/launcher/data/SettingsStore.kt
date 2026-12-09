@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import app.lucent.launcher.glass.GlassSettings
@@ -21,11 +22,32 @@ data class LucentSettings(
     val glass: GlassSettings = GlassSettings(),
     val wallpaper: Wallpaper = Wallpaper.Default,
     val motion: MotionSettings = MotionSettings(),
+    val grid: GridSettings = GridSettings(),
     /** A diagnostic overlay; off unless asked for. */
     val showFrameMeter: Boolean = false,
     /** The user answered "not now" to becoming the home screen; do not ask again unprompted. */
     val homePromptDismissed: Boolean = false,
 )
+
+/** How the pages are laid out. */
+data class GridSettings(
+    val columns: Int = MIN_COLUMNS,
+    val iconSize: IconScale = IconScale.Medium,
+    /** Captions under the icons of the pages. */
+    val showLabels: Boolean = true,
+) {
+    companion object {
+        const val MIN_COLUMNS = 4
+        const val MAX_COLUMNS = 5
+    }
+}
+
+/** The sizes icons come in on the pages and in the dock. */
+enum class IconScale(val dp: Int) {
+    Small(52),
+    Medium(60),
+    Large(68),
+}
 
 /** Movement that is there for pleasure only, and can therefore be turned off. */
 data class MotionSettings(
@@ -51,6 +73,14 @@ class SettingsStore(context: Context) {
                     ?: QualityMode.Auto,
             ),
             wallpaper = Wallpaper.fromId(prefs[Keys.WALLPAPER]),
+            grid = GridSettings(
+                columns = (prefs[Keys.GRID_COLUMNS] ?: GridSettings.MIN_COLUMNS)
+                    .coerceIn(GridSettings.MIN_COLUMNS, GridSettings.MAX_COLUMNS),
+                iconSize = prefs[Keys.ICON_SCALE]
+                    ?.let { name -> IconScale.entries.firstOrNull { it.name == name } }
+                    ?: IconScale.Medium,
+                showLabels = prefs[Keys.SHOW_LABELS] ?: true,
+            ),
             motion = MotionSettings(
                 parallax = prefs[Keys.PARALLAX] ?: true,
                 tiltReflections = prefs[Keys.TILT_REFLECTIONS] ?: true,
@@ -68,6 +98,9 @@ class SettingsStore(context: Context) {
             prefs[Keys.REDUCE_TRANSPARENCY] = settings.glass.reduceTransparency
             prefs[Keys.QUALITY_MODE] = settings.glass.qualityMode.name
             prefs[Keys.WALLPAPER] = settings.wallpaper.id
+            prefs[Keys.GRID_COLUMNS] = settings.grid.columns
+            prefs[Keys.ICON_SCALE] = settings.grid.iconSize.name
+            prefs[Keys.SHOW_LABELS] = settings.grid.showLabels
             prefs[Keys.PARALLAX] = settings.motion.parallax
             prefs[Keys.TILT_REFLECTIONS] = settings.motion.tiltReflections
             prefs[Keys.SHOW_FRAME_METER] = settings.showFrameMeter
@@ -81,6 +114,9 @@ class SettingsStore(context: Context) {
         val REDUCE_TRANSPARENCY = booleanPreferencesKey("glass_reduce_transparency")
         val QUALITY_MODE = stringPreferencesKey("glass_quality_mode")
         val WALLPAPER = stringPreferencesKey("wallpaper")
+        val GRID_COLUMNS = intPreferencesKey("grid_columns")
+        val ICON_SCALE = stringPreferencesKey("grid_icon_scale")
+        val SHOW_LABELS = booleanPreferencesKey("grid_show_labels")
         val PARALLAX = booleanPreferencesKey("motion_parallax")
         val TILT_REFLECTIONS = booleanPreferencesKey("motion_tilt_reflections")
         val SHOW_FRAME_METER = booleanPreferencesKey("frame_meter")

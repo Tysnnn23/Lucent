@@ -286,7 +286,8 @@ internal fun Dock(
                 },
             ),
     ) {
-        val icon = with(density) { IconSize.toPx() }
+        val iconSize = LocalIconSize.current
+        val icon = with(density) { iconSize.toPx() }
         items.forEachIndexed { index, item ->
             key(item.key) {
                 val center = geometry.slotCenter(index, items.size)
@@ -299,7 +300,7 @@ internal fun Dock(
                 Box(
                     Modifier
                         .align(Alignment.TopStart)
-                        .requiredSize(IconSize)
+                        .requiredSize(iconSize)
                         .graphicsLayer {
                             val at = placement.value
                             translationX = at.x

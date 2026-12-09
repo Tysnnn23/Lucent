@@ -91,9 +91,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
-/** Height one row of icons needs: icon, caption and the breathing room between rows. */
-private val RowPitch = 100.dp
-
 private val PageTopPadding = 10.dp
 
 /** Extra room above the first row while the frame meter is shown. */
@@ -206,7 +203,9 @@ fun HomeScreen(
     val menuVisible by remember { derivedStateOf { menu.value > 0.002f || menu.target > 0f } }
     val editVisible by remember { derivedStateOf { edit.value > 0.002f || edit.target > 0f } }
     val suggestions by viewModel.suggestions.collectAsStateWithLifecycle()
-    val iconPx = with(density) { IconSize.roundToPx() }
+    val iconSize = settings.grid.iconSize.dp.dp
+    val showLabels = settings.grid.showLabels
+    val iconPx = with(density) { iconSize.roundToPx() }
     var stress by rememberSaveable { mutableStateOf(false) }
     val wallpaperTime = remember { mutableFloatStateOf(0f) }
 
@@ -483,6 +482,7 @@ fun HomeScreen(
         CompositionLocalProvider(
             LocalLucentColors provides if (dark) DarkLucentColors else LightLucentColors,
             LocalAppRepository provides viewModel.repository,
+            LocalIconSize provides iconSize,
         ) {
             BoxWithConstraints(Modifier.fillMaxSize().onSizeChanged { glass.rootSize = it }) {
                 val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -491,18 +491,21 @@ fun HomeScreen(
                 // Pages stop above the indicator and the dock: nothing scrolls under them, so
                 // their glass does not have to be re-blurred while pages move.
                 val pageBottom = bottomInset + DockBottomGap + DockHeight + IndicatorGap * 2 + IndicatorHeight
-                val rows = rowsThatFit((maxHeight - pageTop - pageBottom).value, RowPitch.value)
-                val geometry = remember(maxWidth, maxHeight, pageTop, pageBottom, rows, density) {
+                val rows = rowsThatFit((maxHeight - pageTop - pageBottom).value, rowPitch(iconSize, showLabels).value)
+                val columns = settings.grid.columns
+                val geometry = remember(
+                    maxWidth, maxHeight, pageTop, pageBottom, rows, columns, iconSize, showLabels, density,
+                ) {
                     with(density) {
                         val grid = GridGeometry(
                             top = pageTop.toPx(),
                             width = maxWidth.toPx(),
                             height = (maxHeight - pageTop - pageBottom).toPx(),
                             sidePadding = PageSidePadding.toPx(),
-                            columns = HOME_COLUMNS,
+                            columns = columns,
                             rows = rows,
-                            iconSize = IconSize.toPx(),
-                            contentHeight = CellContentHeight.toPx(),
+                            iconSize = iconSize.toPx(),
+                            contentHeight = cellContentHeight(iconSize, showLabels).toPx(),
                         )
                         val dock = DockGeometry(
                             left = DockSideMargin.toPx(),
@@ -510,7 +513,7 @@ fun HomeScreen(
                             width = (maxWidth - DockSideMargin * 2).toPx(),
                             height = DockHeight.toPx(),
                             sidePadding = DockInnerPadding.toPx(),
-                            iconSize = IconSize.toPx(),
+                            iconSize = iconSize.toPx(),
                         )
                         HomeGeometry(grid, dock, edgeWidth = EdgeWidth.toPx(), innerRadius = MergeRadius.toPx())
                     }
@@ -771,6 +774,7 @@ fun HomeScreen(
                                     editing = session.editing,
                                     visuals = visuals,
                                     wave = wave,
+                                    showLabels = showLabels,
                                     hiddenFolder = { if (folderVisible) openFolderKey else null },
                                     onLaunch = launch,
                                     onFolderClick = openFolderAt,
@@ -947,7 +951,7 @@ private fun Rect.toAndroidRect() =
 private fun DragOverlay(item: HomeItem, x: SpringValue, y: SpringValue, lift: SpringValue, sink: SpringValue) {
     Box(Modifier.fillMaxSize()) {
         Box(
-            Modifier.size(IconSize).graphicsLayer {
+            Modifier.size(LocalIconSize.current).graphicsLayer {
                 val sunk = sink.value.coerceIn(0f, 1f)
                 val scale = lerp(1f, LIFT_SCALE, lift.value) * lerp(1f, 0.35f, sunk)
                 translationX = x.value - size.width / 2f
@@ -958,7 +962,7 @@ private fun DragOverlay(item: HomeItem, x: SpringValue, y: SpringValue, lift: Sp
             },
         ) {
             when (item) {
-                is HomeItem.App -> AppIcon(item.entry, IconSize)
+                is HomeItem.App -> AppIcon(item.entry, LocalIconSize.current)
                 is HomeItem.Folder -> FolderTile(item.apps, hidden = { false }, enabled = false, onClick = {})
             }
         }
@@ -968,12 +972,13 @@ private fun DragOverlay(item: HomeItem, x: SpringValue, y: SpringValue, lift: Sp
 /** A soft plate swelling behind the icon that would take the dragged app in. */
 @Composable
 private fun MergeHalo(progress: SpringValue, center: () -> Offset) {
-    val shape = remember { IconShape.shape(IconSize * HALO_SCALE) }
+    val iconSize = LocalIconSize.current
+    val shape = remember(iconSize) { IconShape.shape(iconSize * HALO_SCALE) }
     Box(
         Modifier.fillMaxSize().drawBehind {
             val p = progress.value.coerceIn(0f, 1.2f)
             if (p < 0.01f) return@drawBehind
-            val side = IconSize.toPx() * lerp(1f, HALO_SCALE, p)
+            val side = iconSize.toPx() * lerp(1f, HALO_SCALE, p)
             val at = center()
             val outline = shape.createOutline(Size(side, side), layoutDirection, this)
             translate(at.x - side / 2f, at.y - side / 2f) {

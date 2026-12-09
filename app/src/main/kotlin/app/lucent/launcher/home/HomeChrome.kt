@@ -40,6 +40,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import app.lucent.launcher.R
+import app.lucent.launcher.data.GridSettings
+import app.lucent.launcher.data.IconScale
 import app.lucent.launcher.data.LucentSettings
 import app.lucent.launcher.glass.FrameReport
 import app.lucent.launcher.glass.GlassQuality
@@ -213,6 +215,35 @@ internal fun ControlPanel(
                     }
                     PhotoSwatch(selected = settings.wallpaper is Wallpaper.Image, onClick = onPickPhoto)
                 }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                BasicText(stringResource(R.string.grid_title), style = body)
+                LucentSegmented(
+                    options = (GridSettings.MIN_COLUMNS..GridSettings.MAX_COLUMNS).map {
+                        stringResource(R.string.grid_columns, it)
+                    },
+                    selectedIndex = settings.grid.columns - GridSettings.MIN_COLUMNS,
+                    onSelect = { index ->
+                        onSettings { it.copy(grid = it.grid.copy(columns = GridSettings.MIN_COLUMNS + index)) }
+                    },
+                )
+                LucentSegmented(
+                    options = listOf(
+                        stringResource(R.string.grid_icons_small),
+                        stringResource(R.string.grid_icons_medium),
+                        stringResource(R.string.grid_icons_large),
+                    ),
+                    selectedIndex = settings.grid.iconSize.ordinal,
+                    onSelect = { index ->
+                        onSettings { it.copy(grid = it.grid.copy(iconSize = IconScale.entries[index])) }
+                    },
+                )
+                SwitchRow(
+                    label = stringResource(R.string.grid_labels),
+                    checked = settings.grid.showLabels,
+                    onCheckedChange = { value -> onSettings { it.copy(grid = it.grid.copy(showLabels = value)) } },
+                )
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {

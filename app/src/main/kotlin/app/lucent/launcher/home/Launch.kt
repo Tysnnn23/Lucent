@@ -56,8 +56,8 @@ internal fun LaunchCard(progress: SpringValue, launch: CardLaunch) {
     Box(
         Modifier.fillMaxSize().drawBehind {
             val p = progress.value.coerceIn(0f, 1f)
-            val iconSide = IconSize.toPx()
-            val from = launch.bounds ?: Rect(center = center, radius = iconSide / 2f)
+            val from = launch.bounds ?: Rect(center = center, radius = IconSize.toPx() / 2f)
+            val iconSide = from.width
             val left = lerp(from.left, 0f, p)
             val top = lerp(from.top, 0f, p)
             val width = lerp(from.right, size.width, p) - left

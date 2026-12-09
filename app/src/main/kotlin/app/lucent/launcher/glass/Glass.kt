@@ -79,6 +79,18 @@ class GlassEnvironment internal constructor(
     /** Average brightness of the wallpaper, 0..1; a mid value until it has been measured. */
     var wallpaperLuminance by mutableStateOf(0.5f)
 
+    /** Brightness of the wallpaper row by row, top to bottom; null until it has been measured. */
+    var wallpaperRows by mutableStateOf<FloatArray?>(null)
+
+    /**
+     * Whether text written straight on the wallpaper, between two heights given as shares of
+     * the screen, should be light. [dimmed] is how much a scrim over the wallpaper darkens it.
+     */
+    fun prefersLightTextAt(from: Float, to: Float, dimmed: Float = 0f): Boolean {
+        val behind = wallpaperRows?.let { Luminance.band(it, from, to) } ?: wallpaperLuminance
+        return Luminance.prefersLightContent(behind * (1f - dimmed.coerceIn(0f, 1f)))
+    }
+
     /**
      * Whether glyphs on a surface of this [role] should be light. Follows what is actually
      * behind the glass rather than the system theme, so a dark wallpaper never ends up under
