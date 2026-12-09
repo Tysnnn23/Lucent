@@ -327,6 +327,7 @@ internal fun Dock(
                 ) {
                     ItemIcon(item, editing, hiddenFolder, onLaunch, onFolderClick)
                     if (editing && item is HomeItem.App) UninstallBadge(item.entry, onUninstall)
+                    if (!editing) NotificationBadge(item)
                 }
             }
         }

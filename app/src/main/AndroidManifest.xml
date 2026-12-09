@@ -65,6 +65,18 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Counts notifications per app for the marks on icons. Off until the user turns the
+             marks on and gives this access in the system's settings; only the system can bind it. -->
+        <service
+            android:name=".notifications.BadgeService"
+            android:exported="true"
+            android:label="@string/badges_service"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
     </application>
 
 </manifest>

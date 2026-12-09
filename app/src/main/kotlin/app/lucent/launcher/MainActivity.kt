@@ -17,6 +17,7 @@ import app.lucent.launcher.glass.FrameMonitor
 import app.lucent.launcher.home.DeviceStatus
 import app.lucent.launcher.home.HomeScreen
 import app.lucent.launcher.home.HomeViewModel
+import app.lucent.launcher.notifications.Badges
 import app.lucent.launcher.system.DefaultHome
 import app.lucent.launcher.system.DeviceCare
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -65,6 +66,7 @@ class MainActivity : ComponentActivity() {
                 onRequestDefaultHome = ::requestDefaultHome,
                 onOpenBattery = { DeviceCare.open(this, DeviceCare.batteryIntents(this)) },
                 onOpenStartup = { DeviceCare.open(this, DeviceCare.startupIntents(this)) },
+                onOpenBadgeAccess = { DeviceCare.open(this, Badges.accessIntents(this)) },
             )
         }
     }
@@ -105,6 +107,7 @@ class MainActivity : ComponentActivity() {
             isDefaultHome = DefaultHome.isDefault(this),
             batteryUnrestricted = DeviceCare.isBatteryUnrestricted(this),
             isMagicOs = DeviceCare.isMagicOs(),
+            badgeAccess = Badges.hasAccess(this),
         )
     }
 

@@ -155,4 +155,10 @@
     <string name="onboarding_continue">Continue</string>
     <string name="onboarding_finish">Done</string>
     <string name="onboarding_again">Run the setup again</string>
+    <string name="badges_service">Notification marks on icons</string>
+    <string name="badges_title">Notification marks</string>
+    <string name="badges_caption">A count on the icon of each app with notifications waiting. Lucent only counts them: it never reads or keeps what they say.</string>
+    <string name="badges_need_access">The system has not given Lucent access to notifications yet.</string>
+    <string name="badges_open_access">Open notification access</string>
+    <string name="badges_count">%1$d notifications</string>
 </resources>

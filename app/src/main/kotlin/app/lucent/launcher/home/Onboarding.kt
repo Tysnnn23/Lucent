@@ -86,6 +86,8 @@ data class DeviceStatus(
     val isDefaultHome: Boolean = false,
     val batteryUnrestricted: Boolean = false,
     val isMagicOs: Boolean = false,
+    /** The user has let Lucent see which apps have notifications waiting. */
+    val badgeAccess: Boolean = false,
 )
 
 /**

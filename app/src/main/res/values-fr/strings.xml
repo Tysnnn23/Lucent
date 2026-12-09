@@ -153,4 +153,10 @@
     <string name="onboarding_continue">Continuer</string>
     <string name="onboarding_finish">Terminer</string>
     <string name="onboarding_again">Relancer la configuration</string>
+    <string name="badges_service">Pastilles de notification sur les icônes</string>
+    <string name="badges_title">Pastilles de notification</string>
+    <string name="badges_caption">Un compteur sur l\'icône de chaque application qui a des notifications en attente. Lucent ne fait que les compter : il ne lit ni ne garde jamais leur contenu.</string>
+    <string name="badges_need_access">Le système n\'a pas encore donné à Lucent l\'accès aux notifications.</string>
+    <string name="badges_open_access">Ouvrir l\'accès aux notifications</string>
+    <string name="badges_count">%1$d notifications</string>
 </resources>

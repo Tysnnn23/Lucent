@@ -79,6 +79,7 @@ import app.lucent.launcher.motion.SpringValue
 import app.lucent.launcher.motion.TiltSensor
 import app.lucent.launcher.motion.rememberHaptics
 import app.lucent.launcher.motion.rememberSpringValue
+import app.lucent.launcher.notifications.Badges
 import app.lucent.launcher.ui.DarkLucentColors
 import app.lucent.launcher.ui.LightLucentColors
 import app.lucent.launcher.ui.LocalLucentColors
@@ -149,6 +150,7 @@ fun HomeScreen(
     onRequestDefaultHome: () -> Unit,
     onOpenBattery: () -> Unit,
     onOpenStartup: () -> Unit,
+    onOpenBadgeAccess: () -> Unit,
 ) {
     // Stored settings load in a few milliseconds; until then the window stays black rather
     // than showing glass with the wrong look.
@@ -216,6 +218,7 @@ fun HomeScreen(
     val pickerVisible by remember { derivedStateOf { picker.value > 0.002f || picker.target > 0f } }
     val placesVisible by remember { derivedStateOf { places.value > 0.002f || places.target > 0f } }
     val weather by viewModel.weather.collectAsStateWithLifecycle()
+    val badgeCounts by Badges.counts.collectAsStateWithLifecycle()
     val hasWeatherWidget = layout.bands.values.any { band -> band.any { it.kind == WidgetKind.Weather } }
     // While the home screen is in front and shows the weather, it is kept less than half an
     // hour old. Away from the screen nothing is fetched.
@@ -549,6 +552,7 @@ fun HomeScreen(
             LocalIconSize provides iconSize,
             LocalIconStyle provides iconStyle,
             LocalWeather provides weather.copy(place = settings.weatherPlace),
+            LocalBadges provides if (settings.showBadges) badgeCounts else NoBadges,
         ) {
             BoxWithConstraints(Modifier.fillMaxSize().onSizeChanged { glass.rootSize = it }) {
                 val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -1086,6 +1090,8 @@ fun HomeScreen(
                         activeQuality = quality,
                         stress = stress,
                         isDefaultHome = defaultHome,
+                        badgeAccess = deviceStatus.badgeAccess,
+                        onOpenBadgeAccess = onOpenBadgeAccess,
                         tiltAvailable = tiltSensor.available,
                         iconPacks = iconPacks,
                         onChooseWeatherPlace = {

@@ -36,6 +36,7 @@ import app.lucent.launcher.icons.IconMode
 import app.lucent.launcher.icons.IconPackInfo
 import app.lucent.launcher.icons.IconStyle
 import app.lucent.launcher.icons.IconTone
+import app.lucent.launcher.notifications.Badges
 import app.lucent.launcher.wallpaper.ShaderWallpaper
 import app.lucent.launcher.wallpaper.Wallpaper
 import app.lucent.launcher.weather.WeatherPlace
@@ -138,6 +139,7 @@ class LaunchSmokeTest {
         icons: IconStyle = IconStyle(),
         widgets: List<Pair<Int, HomeWidget>> = emptyList(),
         weatherPlace: WeatherPlace? = null,
+        showBadges: Boolean = false,
     ) = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val settings = LucentSettings(
@@ -147,6 +149,7 @@ class LaunchSmokeTest {
             grid = grid,
             icons = icons,
             weatherPlace = weatherPlace,
+            showBadges = showBadges,
             onboardingDone = onboardingDone,
         )
         // Stores outlive a test in this JVM, so every run states the arrangement it starts from:
@@ -1009,6 +1012,51 @@ class LaunchSmokeTest {
                     capture(activity, "weather-offline")
                 } finally {
                     FakeLucentApp.weatherOnline = true
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `apps with notifications waiting carry their count, when the marks are turned on`() {
+        seedSettings(Wallpaper.Procedural(ShaderWallpaper.Abyss), showBadges = true)
+        Badges.publish(emptyMap())
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                deliverFramesOnTheClock()
+                val density = activity.resources.displayMetrics.density
+                val model = ViewModelProvider(activity)[HomeViewModel::class.java]
+                val user = Process.myUserHandle().hashCode()
+                pump(1500)
+
+                // The corner of the first icon of the page, where its mark goes.
+                fun marked(shot: Bitmap): Int {
+                    var red = 0
+                    for (x in (72 * density).toInt() until (104 * density).toInt() step 2) {
+                        for (y in (10 * density).toInt() until (40 * density).toInt() step 2) {
+                            val pixel = shot.getPixel(x, y)
+                            if (Color.red(pixel) > 230 && Color.green(pixel) in 40..80 &&
+                                Color.blue(pixel) in 30..70
+                            ) {
+                                red++
+                            }
+                        }
+                    }
+                    return red
+                }
+                assertEquals("nothing waiting, nothing drawn", 0, marked(capture(activity, "badges-none")))
+
+                try {
+                    Badges.publish(mapOf(Badges.key("fake.app4", user) to 3, Badges.key("fake.app1", user) to 120))
+                    pump(600)
+                    assertTrue("the first icon carries its count", marked(capture(activity, "badges")) > 40)
+
+                    // Turned off in the settings, the marks go, whatever is waiting.
+                    model.update { it.copy(showBadges = false) }
+                    pump(600)
+                    assertEquals(0, marked(capture(activity, "badges-off")))
+                } finally {
+                    Badges.publish(emptyMap())
                 }
             }
         }

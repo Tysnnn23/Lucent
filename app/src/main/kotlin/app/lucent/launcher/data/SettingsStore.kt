@@ -29,6 +29,8 @@ data class LucentSettings(
     val icons: IconStyle = IconStyle(),
     /** The town the weather widget shows; none until the user picks one. */
     val weatherPlace: WeatherPlace? = null,
+    /** Counts of waiting notifications on icons; needs an access only the user can give. */
+    val showBadges: Boolean = false,
     /** A diagnostic overlay; off unless asked for. */
     val showFrameMeter: Boolean = false,
     /** The first-run setup was gone through, or skipped; it is shown again only when asked for. */
@@ -99,6 +101,7 @@ class SettingsStore(context: Context) {
                 tiltReflections = prefs[Keys.TILT_REFLECTIONS] ?: true,
             ),
             weatherPlace = WeatherPlace.decode(prefs[Keys.WEATHER_PLACE]),
+            showBadges = prefs[Keys.SHOW_BADGES] ?: false,
             showFrameMeter = prefs[Keys.SHOW_FRAME_METER] ?: false,
             onboardingDone = prefs[Keys.ONBOARDING_DONE] ?: false,
         )
@@ -121,6 +124,7 @@ class SettingsStore(context: Context) {
             prefs[Keys.PARALLAX] = settings.motion.parallax
             prefs[Keys.TILT_REFLECTIONS] = settings.motion.tiltReflections
             prefs[Keys.WEATHER_PLACE] = settings.weatherPlace?.encode().orEmpty()
+            prefs[Keys.SHOW_BADGES] = settings.showBadges
             prefs[Keys.SHOW_FRAME_METER] = settings.showFrameMeter
             prefs[Keys.ONBOARDING_DONE] = settings.onboardingDone
         }
@@ -141,6 +145,7 @@ class SettingsStore(context: Context) {
         val PARALLAX = booleanPreferencesKey("motion_parallax")
         val TILT_REFLECTIONS = booleanPreferencesKey("motion_tilt_reflections")
         val WEATHER_PLACE = stringPreferencesKey("weather_place")
+        val SHOW_BADGES = booleanPreferencesKey("notification_badges")
         val SHOW_FRAME_METER = booleanPreferencesKey("frame_meter")
         val ONBOARDING_DONE = booleanPreferencesKey("onboarding_done")
     }

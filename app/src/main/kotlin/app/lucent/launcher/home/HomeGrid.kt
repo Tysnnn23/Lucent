@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -20,9 +21,11 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -37,9 +40,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.lucent.launcher.R
 import app.lucent.launcher.apps.AppEntry
 import app.lucent.launcher.glass.LocalGlass
@@ -47,6 +52,8 @@ import app.lucent.launcher.icons.AppIcon
 import app.lucent.launcher.icons.LocalAppRepository
 import app.lucent.launcher.motion.LucentSprings
 import app.lucent.launcher.motion.pressable
+import app.lucent.launcher.notifications.Badges
+import app.lucent.launcher.ui.Inter
 import app.lucent.launcher.ui.LucentType
 import kotlin.math.cos
 import kotlin.math.sin
@@ -212,6 +219,7 @@ internal fun HomePage(
                     Box {
                         ItemIcon(item, editing, hiddenFolder, onLaunch, onFolderClick)
                         if (editing && item is HomeItem.App) UninstallBadge(item.entry, onUninstall)
+                        if (!editing) NotificationBadge(item)
                     }
                     if (showLabels) {
                         // A caption is written in the ink that reads on its own stretch of
@@ -234,6 +242,46 @@ internal fun HomePage(
         }
     }
 }
+
+/** Notifications waiting, by app; empty when the marks are off or Lucent has no access. */
+internal val LocalBadges = staticCompositionLocalOf<Map<String, Int>> { NoBadges }
+internal val NoBadges: Map<String, Int> = emptyMap()
+
+/**
+ * How many notifications [item] is waiting with, on its top right corner: an app's own, or
+ * for a folder those of everything in it. Nothing is drawn for none.
+ */
+@Composable
+internal fun BoxScope.NotificationBadge(item: HomeItem) {
+    val counts = LocalBadges.current
+    if (counts.isEmpty()) return
+    val count = item.apps().sumOf { app -> counts[Badges.key(app.packageName, app.user.hashCode())] ?: 0 }
+    if (count <= 0) return
+    val description = stringResource(R.string.badges_count, count)
+    Box(
+        Modifier
+            .align(Alignment.TopEnd)
+            .offset(x = BadgeOverhang, y = -BadgeOverhang)
+            .semantics { contentDescription = description }
+            .defaultMinSize(minWidth = BadgeSize, minHeight = BadgeSize)
+            .height(BadgeSize)
+            .drawBehind { drawRoundRect(NotificationRed, cornerRadius = CornerRadius(size.height / 2f)) }
+            .padding(horizontal = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        BasicText(Badges.label(count), style = BadgeText, maxLines = 1)
+    }
+}
+
+private val NotificationRed = Color(0xFFFF3B30)
+private val BadgeText = TextStyle(
+    fontFamily = Inter,
+    fontWeight = FontWeight.SemiBold,
+    fontSize = 12.sp,
+    lineHeight = 14.sp,
+    color = Color.White,
+    fontFeatureSettings = "tnum",
+)
 
 /**
  * The "remove" mark on an icon in edit mode. Only apps the user can actually uninstall get

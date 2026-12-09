@@ -122,10 +122,12 @@ internal fun ControlPanel(
     activeQuality: GlassQuality,
     stress: Boolean,
     isDefaultHome: Boolean,
+    badgeAccess: Boolean,
     tiltAvailable: Boolean,
     iconPacks: List<IconPackInfo>,
     onChooseWeatherPlace: () -> Unit,
     onRunSetup: () -> Unit,
+    onOpenBadgeAccess: () -> Unit,
     onSettings: ((LucentSettings) -> LucentSettings) -> Unit,
     onStress: (Boolean) -> Unit,
     onPickPhoto: () -> Unit,
@@ -331,6 +333,28 @@ internal fun ControlPanel(
                         onCheckedChange = { value ->
                             onSettings { it.copy(motion = it.motion.copy(tiltReflections = value)) }
                         },
+                    )
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                SwitchRow(
+                    label = stringResource(R.string.badges_title),
+                    checked = settings.showBadges,
+                    onCheckedChange = { value ->
+                        onSettings { it.copy(showBadges = value) }
+                        // Turned on without the access it needs: straight to where it is given.
+                        if (value && !badgeAccess) onOpenBadgeAccess()
+                    },
+                )
+                BasicText(stringResource(R.string.badges_caption), style = caption)
+                if (settings.showBadges && !badgeAccess) {
+                    BasicText(stringResource(R.string.badges_need_access), style = caption)
+                    LucentButton(
+                        text = stringResource(R.string.badges_open_access),
+                        primary = false,
+                        onClick = onOpenBadgeAccess,
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
             }
