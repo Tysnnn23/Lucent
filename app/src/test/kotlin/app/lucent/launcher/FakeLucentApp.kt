@@ -10,6 +10,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.unit.Density
 import app.lucent.launcher.apps.AppEntry
+import app.lucent.launcher.apps.AppShortcut
 import app.lucent.launcher.apps.AppSource
 import app.lucent.launcher.icons.IconRenderer
 import app.lucent.launcher.icons.RenderedIcon
@@ -51,6 +52,25 @@ class FakeLucentApp : LucentApp() {
         }
 
         override fun defaultDock(apps: List<AppEntry>, slots: Int): List<AppEntry> = apps.take(slots)
+
+        override suspend fun shortcuts(app: AppEntry, limit: Int): List<AppShortcut> =
+            listOf(AppShortcut("new", "Nouveau", app), AppShortcut("recent", "Récents", app)).take(limit)
+
+        override fun launchShortcut(shortcut: AppShortcut, view: View, sourceBounds: Rect?): Boolean {
+            shortcutsLaunched += shortcut.id
+            return true
+        }
+
+        override fun showAppInfo(app: AppEntry, view: View, sourceBounds: Rect?) {
+            infoShown += app
+        }
+
+        // Every third app plays the part of a system app.
+        override fun canUninstall(app: AppEntry): Boolean = app.packageName.removePrefix("fake.app").toInt() % 3 != 0
+
+        override fun requestUninstall(app: AppEntry, view: View) {
+            uninstallRequested += app
+        }
     }
 
     companion object {
@@ -61,5 +81,8 @@ class FakeLucentApp : LucentApp() {
          * test in the same JVM may be served by the first test's application instance.
          */
         val launched = mutableListOf<AppEntry>()
+        val shortcutsLaunched = mutableListOf<String>()
+        val infoShown = mutableListOf<AppEntry>()
+        val uninstallRequested = mutableListOf<AppEntry>()
     }
 }

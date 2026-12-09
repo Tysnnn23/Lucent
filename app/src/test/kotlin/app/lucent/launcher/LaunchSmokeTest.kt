@@ -6,23 +6,29 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.os.Handler
 import android.os.Looper
+import android.os.Process
 import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.PixelCopy
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
+import app.lucent.launcher.data.LayoutStore
 import app.lucent.launcher.data.LucentSettings
 import app.lucent.launcher.data.SettingsStore
 import app.lucent.launcher.glass.GlassSettings
 import app.lucent.launcher.glass.QualityMode
+import app.lucent.launcher.home.StoredItem
+import app.lucent.launcher.home.StoredLayout
 import app.lucent.launcher.wallpaper.ShaderWallpaper
 import app.lucent.launcher.wallpaper.Wallpaper
 import java.io.File
+import java.time.Duration
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -31,6 +37,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowChoreographer
 
 /**
  * Starts the real activity on the JVM and renders it through the hardware pipeline. This
@@ -41,8 +48,28 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w408dp-h900dp-xxhdpi", application = FakeLucentApp::class)
 class LaunchSmokeTest {
-    private fun pump(millis: Long = 600) {
-        shadowOf(Looper.getMainLooper()).idleFor(millis, TimeUnit.MILLISECONDS)
+    /**
+     * From here on frames are delivered one at a time as the test's clock advances, like on a
+     * display. Left to itself the test runtime runs frames for as long as anything animates,
+     * which never ends once something animates for good (the shiver of icons in edit mode).
+     * The activity itself has to be started before this: its first frame is needed at once.
+     */
+    private fun deliverFramesOnTheClock() {
+        ShadowChoreographer.setPaused(true)
+        ShadowChoreographer.setFrameDelay(Duration.ofMillis(FRAME_MILLIS))
+    }
+
+    @After
+    fun restoreFrames() {
+        ShadowChoreographer.reset()
+    }
+
+    /** Lets [millis] of the app's time pass, frame by frame. */
+    private fun pump(millis: Long = 2000) {
+        val looper = shadowOf(Looper.getMainLooper())
+        repeat((millis / FRAME_MILLIS).toInt().coerceAtLeast(1)) {
+            looper.idleFor(FRAME_MILLIS, TimeUnit.MILLISECONDS)
+        }
     }
 
     private fun capture(activity: MainActivity, name: String): Bitmap {
@@ -70,14 +97,54 @@ class LaunchSmokeTest {
      * build the library's refraction and rim shaders, so these runs use the static tier, which
      * needs neither. The live tiers can only be judged on hardware.
      */
-    private fun seedSettings(wallpaper: Wallpaper, homePromptDismissed: Boolean = true) = runBlocking {
-        SettingsStore(ApplicationProvider.getApplicationContext()).save(
-            LucentSettings(
-                glass = GlassSettings(transparency = 0.3f, qualityMode = QualityMode.Static),
-                wallpaper = wallpaper,
-                homePromptDismissed = homePromptDismissed,
-            ),
-        )
+    private fun seedSettings(wallpaper: Wallpaper, homePromptDismissed: Boolean = true, folder: Boolean = false) =
+        runBlocking {
+            val context = ApplicationProvider.getApplicationContext<Context>()
+            SettingsStore(context).save(
+                LucentSettings(
+                    glass = GlassSettings(transparency = 0.3f, qualityMode = QualityMode.Static),
+                    wallpaper = wallpaper,
+                    homePromptDismissed = homePromptDismissed,
+                ),
+            )
+            // Stores outlive a test in this JVM, so every run states the arrangement it starts from:
+            // four docked apps, the rest in order, optionally with a folder in the sixth cell.
+            val loose = (4 until if (folder) 61 else 70).map { StoredItem.App(appKey(it)) }
+            val page = if (folder) {
+                loose.take(5) + StoredItem.Folder("seed", null, (61 until 70).map(::appKey)) + loose.drop(5)
+            } else {
+                loose
+            }
+            LayoutStore(context).save(StoredLayout((0 until 4).map { StoredItem.App(appKey(it)) }, listOf(page)))
+        }
+
+    private fun appKey(index: Int) = "fake.app$index/.Main@${Process.myUserHandle().hashCode()}"
+
+    private fun storedLayout(): StoredLayout = runBlocking {
+        LayoutStore(ApplicationProvider.getApplicationContext()).load()!!
+    }
+
+    /**
+     * Picks up what is at [from] and carries it to [to]. Holds and dwell times are measured
+     * partly on the real clock and partly on the frame clock, so both are made to pass.
+     */
+    private fun carry(activity: MainActivity, from: Pair<Float, Float>, to: Pair<Float, Float>, steps: Int = 10) {
+        val down = SystemClock.uptimeMillis()
+        val view = activity.window.decorView
+        view.dispatchTouchEvent(MotionEvent.obtain(down, down, MotionEvent.ACTION_DOWN, from.first, from.second, 0))
+        repeat(5) {
+            Thread.sleep(60)
+            pump(20)
+        }
+        for (step in 1..steps) {
+            pump(16)
+            val x = from.first + (to.first - from.first) * step / steps
+            val y = from.second + (to.second - from.second) * step / steps
+            view.dispatchTouchEvent(MotionEvent.obtain(down, down + 300 + 16L * step, MotionEvent.ACTION_MOVE, x, y, 0))
+        }
+        // Resting over the target long enough for the others to make room.
+        pump(500)
+        view.dispatchTouchEvent(MotionEvent.obtain(down, down + 1200, MotionEvent.ACTION_UP, to.first, to.second, 0))
     }
 
     /** Holds a finger still long enough to be a long press. The timeout runs on the real clock. */
@@ -129,9 +196,10 @@ class LaunchSmokeTest {
 
     @Test
     fun `the home screen launches, renders, opens a folder and launches an app from it`() {
-        seedSettings(Wallpaper.Procedural(ShaderWallpaper.Aurora))
+        seedSettings(Wallpaper.Procedural(ShaderWallpaper.Aurora), folder = true)
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
+                deliverFramesOnTheClock()
                 val density = activity.resources.displayMetrics.density
                 val launched = FakeLucentApp.launched.apply { clear() }
                 pump()
@@ -175,19 +243,131 @@ class LaunchSmokeTest {
     }
 
     @Test
-    fun `the glass settings panel opens over a dark wallpaper`() {
+    fun `holding the wallpaper starts editing, and the settings open from there`() {
         seedSettings(Wallpaper.Procedural(ShaderWallpaper.Abyss))
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
+                deliverFramesOnTheClock()
                 val density = activity.resources.displayMetrics.density
+                val height = activity.window.decorView.height
+                val launched = FakeLucentApp.launched.apply { clear() }
                 pump()
-                val before = capture(activity, "panel-closed")
+                val before = capture(activity, "edit-off")
                 // A long press on empty space, here the gap between two columns of icons.
                 longPress(activity, 109f * density, 420f * density)
                 pump(1500)
+                val editing = capture(activity, "edit-on")
+                val barTop = height - (150 * density).toInt()
+                val barBottom = height - (106 * density).toInt()
+                assertTrue(
+                    "edit controls must replace the pill",
+                    difference(before, editing, barTop, barBottom) > 0.15f,
+                )
+
+                // Icons are not launched while editing.
+                tap(activity, 61f * density, 52f * density)
+                pump(300)
+                assertEquals("a tap on an icon must not open it in edit mode", 0, launched.size)
+
+                // "Settings", the leftmost control.
+                tap(activity, 52f * density, height - 122f * density)
+                pump(1500)
                 val panel = capture(activity, "panel")
+                assertTrue("the settings must open", difference(editing, panel, 0, height / 2) > 0.3f)
+            }
+        }
+    }
+
+    @Test
+    fun `icons are rearranged by hand, make folders, and every step can be undone`() {
+        seedSettings(Wallpaper.Procedural(ShaderWallpaper.Dune))
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                deliverFramesOnTheClock()
+                val density = activity.resources.displayMetrics.density
                 val height = activity.window.decorView.height
-                assertTrue("a long press must open the settings", difference(before, panel, 0, height / 2) > 0.3f)
+                pump()
+                val start = storedLayout()
+                assertEquals(appKey(4), (start.pages[0][0] as StoredItem.App).key)
+                longPress(activity, 109f * density, 420f * density)
+                pump(1000)
+
+                // The first icon is carried to the third cell, left of its middle: the two
+                // icons in between close ranks and it lands after them.
+                val row = 52f * density
+                carry(activity, from = 61f * density to row, to = 222f * density to row)
+                pump(1500)
+                capture(activity, "edit-reordered")
+                val reordered = storedLayout().pages[0].take(4)
+                assertEquals(
+                    listOf(5, 6, 4, 7).map { StoredItem.App(appKey(it)) },
+                    reordered,
+                )
+
+                // The fourth icon is dropped on the middle of the third: they become a folder.
+                carry(activity, from = 346f * density to row, to = 251f * density to row)
+                pump(1500)
+                capture(activity, "edit-folder-made")
+                val folder = storedLayout().pages[0][2] as StoredItem.Folder
+                assertEquals(listOf(appKey(4), appKey(7)), folder.keys)
+
+                // Undo, twice: the arrangement is back to where it started.
+                tap(activity, 187f * density, height - 122f * density)
+                pump(800)
+                assertEquals(reordered, storedLayout().pages[0].take(4))
+                tap(activity, 187f * density, height - 122f * density)
+                pump(800)
+                // Editing stores pages as they are shown, so only the order is compared.
+                assertEquals(start.pages.flatten(), storedLayout().pages.flatten())
+                assertEquals(start.dock, storedLayout().dock)
+
+                // Redo brings the first step back, and "Done" leaves edit mode.
+                tap(activity, 241f * density, height - 122f * density)
+                pump(800)
+                assertEquals(reordered, storedLayout().pages[0].take(4))
+                val editing = capture(activity, "edit-before-done")
+                tap(activity, 363f * density, height - 122f * density)
+                pump(1500)
+                val done = capture(activity, "edit-done")
+                val barTop = height - (150 * density).toInt()
+                val barBottom = height - (106 * density).toInt()
+                assertTrue("the pill must be back", difference(editing, done, barTop, barBottom) > 0.15f)
+            }
+        }
+    }
+
+    @Test
+    fun `holding an icon opens its menu with the app's shortcuts and Lucent's actions`() {
+        seedSettings(Wallpaper.Procedural(ShaderWallpaper.Aurora))
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                deliverFramesOnTheClock()
+                val density = activity.resources.displayMetrics.density
+                val height = activity.window.decorView.height
+                val launched = FakeLucentApp.launched.apply { clear() }
+                val shortcuts = FakeLucentApp.shortcutsLaunched.apply { clear() }
+                val info = FakeLucentApp.infoShown.apply { clear() }
+                pump()
+                val home = capture(activity, "menu-closed")
+                longPress(activity, 61f * density, 52f * density)
+                pump(1500)
+                val menu = capture(activity, "menu-open")
+                assertEquals("holding an icon must not open the app", 0, launched.size)
+                assertTrue("the menu must show", difference(home, menu, 0, height / 2) > 0.2f)
+
+                // "App info", the second of Lucent's own rows.
+                tap(activity, 150f * density, 272f * density)
+                pump(1500)
+                assertEquals(listOf(appKey(4)), info.map { it.key })
+                val closed = capture(activity, "menu-after-info")
+                assertTrue("the menu must close behind it", difference(home, closed, 0, height) < 0.01f)
+
+                // The first row is the app's own first shortcut.
+                longPress(activity, 61f * density, 52f * density)
+                pump(1500)
+                tap(activity, 150f * density, 123f * density)
+                pump(300)
+                assertEquals(listOf("new"), shortcuts)
             }
         }
     }
@@ -197,6 +377,7 @@ class LaunchSmokeTest {
         seedSettings(Wallpaper.Procedural(ShaderWallpaper.Dune))
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
+                deliverFramesOnTheClock()
                 val density = activity.resources.displayMetrics.density
                 val height = activity.window.decorView.height
                 pump(1500)
@@ -224,6 +405,7 @@ class LaunchSmokeTest {
         seedSettings(Wallpaper.Procedural(ShaderWallpaper.Aurora))
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
+                deliverFramesOnTheClock()
                 val density = activity.resources.displayMetrics.density
                 val height = activity.window.decorView.height
                 val launched = FakeLucentApp.launched.apply { clear() }
@@ -282,6 +464,7 @@ class LaunchSmokeTest {
         seedSettings(Wallpaper.Procedural(ShaderWallpaper.Aurora), homePromptDismissed = false)
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
+                deliverFramesOnTheClock()
                 val density = activity.resources.displayMetrics.density
                 val height = activity.window.decorView.height
                 pump(1500)
@@ -319,6 +502,7 @@ class LaunchSmokeTest {
         seedSettings(Wallpaper.Image(version = 1))
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
+                deliverFramesOnTheClock()
                 pump(1200)
                 val shot = capture(activity, "static-photo")
                 val density = activity.resources.displayMetrics.density
@@ -358,6 +542,7 @@ class LaunchSmokeTest {
     }
 
     private companion object {
+        const val FRAME_MILLIS = 16L
         const val BAND_BLUE = 0xFF1565C0.toInt()
         const val BAND_AMBER = 0xFFFFC107.toInt()
     }

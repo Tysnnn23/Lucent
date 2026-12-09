@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -54,7 +55,6 @@ import app.lucent.launcher.ui.LucentType
 import app.lucent.launcher.wallpaper.ShaderWallpaper
 import app.lucent.launcher.wallpaper.Wallpaper
 import com.kyant.shapes.RoundedRectangle
-import java.util.Locale
 import kotlin.math.roundToInt
 
 private val SwatchSize = 52.dp
@@ -77,11 +77,12 @@ private fun qualityName(quality: GlassQuality): String = stringResource(
 @Composable
 internal fun FrameMeter(report: FrameReport, modifier: Modifier = Modifier) {
     val tier = qualityName(report.quality)
+    val locale = LocalConfiguration.current.locales[0]
     val text = if (report.fps >= ACTIVE_FPS_THRESHOLD) {
         stringResource(
             R.string.meter_active,
             report.fps,
-            String.format(Locale.getDefault(), "%.1f", report.p95Millis),
+            String.format(locale, "%.1f", report.p95Millis),
             (report.jankRatio * 100f).roundToInt(),
             tier,
         )

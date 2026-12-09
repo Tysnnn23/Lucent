@@ -30,6 +30,9 @@ jobs:
       - name: Lint Kotlin
         run: scripts/ktlint "**/*.kt" "**/*.kts" "!**/build/**"
 
+      - name: Android lint
+        run: ./gradlew lintDebug
+
       - name: Unit tests
         run: ./gradlew testDebugUnitTest
 

@@ -11,8 +11,10 @@ import androidx.datastore.preferences.preferencesDataStore
 import app.lucent.launcher.glass.GlassSettings
 import app.lucent.launcher.glass.QualityMode
 import app.lucent.launcher.wallpaper.Wallpaper
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 
 /** Everything the user can change, as one immutable value. */
 data class LucentSettings(
@@ -45,7 +47,9 @@ class SettingsStore(context: Context) {
         )
     }
 
-    suspend fun save(settings: LucentSettings) {
+    suspend fun save(settings: LucentSettings) = withContext(Dispatchers.IO) {
+        // Off the caller's thread on purpose: DataStore runs the edit in the caller's context,
+        // and a write must never wait for the main thread to be free.
         store.edit { prefs ->
             prefs[Keys.TRANSPARENCY] = settings.glass.transparency
             prefs[Keys.REDUCE_TRANSPARENCY] = settings.glass.reduceTransparency
@@ -54,6 +58,7 @@ class SettingsStore(context: Context) {
             prefs[Keys.SHOW_FRAME_METER] = settings.showFrameMeter
             prefs[Keys.HOME_PROMPT_DISMISSED] = settings.homePromptDismissed
         }
+        Unit
     }
 
     private object Keys {

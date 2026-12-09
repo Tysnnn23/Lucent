@@ -6,8 +6,10 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 
 private val Context.usageDataStore: DataStore<Preferences> by preferencesDataStore(name = "usage")
 
@@ -25,6 +27,6 @@ class UsageStore(context: Context) {
 
     suspend fun recordLaunch(appKey: String) {
         val key = intPreferencesKey(appKey)
-        store.edit { prefs -> prefs[key] = (prefs[key] ?: 0) + 1 }
+        withContext(Dispatchers.IO) { store.edit { prefs -> prefs[key] = (prefs[key] ?: 0) + 1 } }
     }
 }

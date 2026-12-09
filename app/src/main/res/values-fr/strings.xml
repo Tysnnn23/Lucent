@@ -43,4 +43,12 @@
     <string name="search_apps">Applications</string>
     <string name="search_empty">Aucune application trouvée</string>
     <string name="search_clear">Effacer</string>
+    <string name="edit_done">OK</string>
+    <string name="edit_settings">Réglages</string>
+    <string name="edit_undo">Annuler</string>
+    <string name="edit_redo">Rétablir</string>
+    <string name="edit_uninstall">Désinstaller %1$s</string>
+    <string name="menu_edit_home">Modifier l\'écran d\'accueil</string>
+    <string name="menu_app_info">Infos sur l\'app</string>
+    <string name="menu_uninstall">Désinstaller</string>
 </resources>

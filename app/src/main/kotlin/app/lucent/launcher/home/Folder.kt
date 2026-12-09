@@ -7,15 +7,24 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -24,8 +33,13 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.util.lerp
@@ -39,6 +53,7 @@ import app.lucent.launcher.motion.SpringValue
 import app.lucent.launcher.motion.pressable
 import app.lucent.launcher.ui.LucentType
 import com.kyant.shapes.RoundedRectangle
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 // The folder is designed once, at this width, and scaled to whatever box it is given. The
@@ -58,7 +73,12 @@ private const val FOLDER_COLUMNS = 3
 
 /** The closed folder: a glass tile showing its first nine apps in miniature. */
 @Composable
-internal fun FolderTile(apps: List<AppEntry>, hidden: () -> Boolean, onClick: (Rect) -> Unit) {
+internal fun FolderTile(
+    apps: List<AppEntry>,
+    hidden: () -> Boolean,
+    enabled: Boolean = true,
+    onClick: (Rect) -> Unit,
+) {
     val coordinates = remember { arrayOfNulls<LayoutCoordinates>(1) }
     val shape = remember { IconShape.shape(IconSize) }
     Box(
@@ -66,7 +86,7 @@ internal fun FolderTile(apps: List<AppEntry>, hidden: () -> Boolean, onClick: (R
             // While the overlay is up it *is* the folder; the tile steps aside.
             .graphicsLayer { alpha = if (hidden()) 0f else 1f }
             .onGloballyPositioned { coordinates[0] = it }
-            .pressable(pressedScale = 0.94f) {
+            .pressable(pressedScale = 0.94f, enabled = enabled) {
                 coordinates[0]?.takeIf { it.isAttached }?.let { onClick(it.boundsInRoot()) }
             }
             .size(IconSize)
@@ -86,13 +106,18 @@ private fun FolderContents(
     progress: () -> Float,
     onLaunch: ((AppEntry, Rect?) -> Unit)?,
     modifier: Modifier = Modifier,
+    launchEnabled: Boolean = true,
 ) {
     Layout(
         content = {
             apps.take(FOLDER_CAPACITY).forEach { app ->
                 key(app.key) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        if (onLaunch != null) LaunchableIcon(app, onLaunch) else AppIcon(app, IconSize)
+                        if (onLaunch != null) {
+                            LaunchableIcon(app, onLaunch, enabled = launchEnabled)
+                        } else {
+                            AppIcon(app, IconSize)
+                        }
                         Spacer(Modifier.height(6.dp))
                         IconLabel(
                             text = app.label,
@@ -130,31 +155,82 @@ private fun FolderContents(
     }
 }
 
+/** The open folder's panel, centred on a screen of [root] pixels. */
+internal fun folderPanelRect(root: IntSize, density: Density): Rect = with(density) {
+    val width = FolderPanelWidth.toPx()
+    val height = width * FOLDER_OPEN_ASPECT
+    Rect(Offset((root.width - width) / 2f, (root.height - height) / 2f), Size(width, height))
+}
+
+/**
+ * Which app of an open folder holding [count] apps is under [position], with the centre of
+ * its icon; null between icons or outside the panel.
+ */
+internal fun folderAppAt(position: Offset, root: IntSize, count: Int, density: Density): Pair<Int, Offset>? =
+    with(density) {
+        val panel = folderPanelRect(root, density)
+        if (!panel.contains(position)) return null
+        val scale = panel.width / FolderDesignWidth.toPx()
+        val pitchX = (IconSize + FolderGap).toPx()
+        val half = IconSize.toPx() / 2f
+        for (index in 0 until minOf(count, FOLDER_CAPACITY)) {
+            val x = (FolderPadding - FolderGap / 2).toPx() + (index % FOLDER_COLUMNS) * pitchX + pitchX / 2f
+            val y = FolderOpenTop.toPx() + (index / FOLDER_COLUMNS) * FolderOpenPitch.toPx() + half
+            val center = panel.topLeft + Offset(x, y) * scale
+            val reach = (half + 8.dp.toPx()) * scale
+            if (abs(position.x - center.x) <= reach && abs(position.y - center.y) <= reach) return index to center
+        }
+        null
+    }
+
 /**
  * The open folder. Its bounds are interpolated from the tile's bounds to a centred panel by a
  * single spring, so it opens from where the folder sits and can be reversed at any moment.
+ * Its name, above the panel, is a text field: tapping it renames the folder.
+ *
+ * @param launchEnabled false in edit mode, where a tap on an app must not open it.
  */
 @Composable
 internal fun FolderOverlay(
     progress: SpringValue,
     tileBounds: Rect,
-    apps: List<AppEntry>,
+    folder: HomeItem.Folder,
+    launchEnabled: Boolean,
+    onRename: (String) -> Unit,
     onDismiss: () -> Unit,
     onLaunch: (AppEntry, Rect?) -> Unit,
 ) {
     val tileRadius = IconSize * IconShape.CORNER_RATIO
+    val defaultName = stringResource(R.string.folder_default_name)
+    val focusManager = LocalFocusManager.current
+    var name by remember(folder.id) { mutableStateOf(folder.name ?: defaultName) }
+    // The default name is not stored, so that it keeps following the phone's language.
+    val commit = { onRename(if (name.trim() == defaultName) "" else name) }
     Box(
         Modifier
             .fillMaxSize()
-            .pointerInput(Unit) { detectTapGestures { onDismiss() } }
+            .pointerInput(Unit) {
+                detectTapGestures {
+                    focusManager.clearFocus()
+                    onDismiss()
+                }
+            }
             .drawBehind { drawRect(Color.Black.copy(alpha = 0.18f * progress.value.coerceIn(0f, 1f))) },
     ) {
-        BasicText(
-            text = stringResource(R.string.folder_default_name),
-            style = LucentType.folderTitle,
+        BasicTextField(
+            value = name,
+            onValueChange = { name = it.replace("\n", "") },
+            singleLine = true,
+            textStyle = LucentType.folderTitle,
+            cursorBrush = SolidColor(Color.White),
+            keyboardOptions = KeyboardOptions(
+                capitalization = KeyboardCapitalization.Sentences,
+                imeAction = ImeAction.Done,
+            ),
+            keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
             modifier = Modifier
                 .layout { measurable, constraints ->
-                    val placeable = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
+                    val placeable = measurable.measure(Constraints.fixedWidth(FolderPanelWidth.roundToPx()))
                     val panelHeight = FolderPanelWidth.toPx() * FOLDER_OPEN_ASPECT
                     val panelTop = constraints.maxHeight / 2f - panelHeight / 2f
                     layout(constraints.maxWidth, constraints.maxHeight) {
@@ -168,7 +244,9 @@ internal fun FolderOverlay(
                     val p = progress.value.coerceIn(0f, 1f)
                     alpha = p
                     translationY = lerp(24.dp.toPx(), 0f, p)
-                },
+                }
+                // Leaving the field, however it happens, keeps what was typed.
+                .onFocusChanged { state -> if (!state.isFocused && name != (folder.name ?: defaultName)) commit() },
         )
         Box(
             Modifier
@@ -193,10 +271,11 @@ internal fun FolderOverlay(
                 .pointerInput(Unit) { detectTapGestures { } },
         ) {
             FolderContents(
-                apps = apps,
+                apps = folder.apps,
                 progress = { progress.value },
                 onLaunch = onLaunch,
                 modifier = Modifier.fillMaxSize(),
+                launchEnabled = launchEnabled,
             )
         }
     }

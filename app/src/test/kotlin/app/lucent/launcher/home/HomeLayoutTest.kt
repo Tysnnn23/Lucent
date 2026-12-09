@@ -10,75 +10,62 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
+internal fun testApps(count: Int) = (0 until count).map {
+    AppEntry(ComponentName("pkg$it", "pkg$it.Main"), Process.myUserHandle(), "App $it")
+}
+
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class HomeLayoutTest {
-    private fun apps(count: Int) = (0 until count).map {
-        AppEntry(ComponentName("pkg$it", "pkg$it.Main"), Process.myUserHandle(), "App $it")
-    }
-
     @Test
     fun `every app is reachable exactly once`() {
-        val all = apps(137)
+        val all = testApps(137)
         val dock = all.slice(listOf(3, 10, 20, 40))
-        val layout = defaultHomeLayout(all, dock)
+        val layout = defaultHomeLayout(all, dock).fitted(24)
         val keys = layout.apps.map { it.key }
         assertEquals("no app may be lost", all.map { it.key }.toSet(), keys.toSet())
         assertEquals("no app may appear twice", keys.size, keys.toSet().size)
     }
 
     @Test
-    fun `dock apps never appear on a page or in a folder`() {
-        val all = apps(60)
+    fun `dock apps never appear on a page`() {
+        val all = testApps(60)
         val dock = all.slice(listOf(3, 10, 20, 40))
         val layout = defaultHomeLayout(all, dock)
         val dockKeys = dock.map { it.key }.toSet()
-        val onPages = layout.items.flatMap { item ->
-            when (item) {
-                is HomeItem.App -> listOf(item.entry.key)
-                is HomeItem.Folder -> item.apps.map { it.key }
-            }
-        }
-        assertTrue(onPages.none { it in dockKeys })
-    }
-
-    @Test
-    fun `a full device gets one folder at the requested cell, holding the tail of the list`() {
-        val all = apps(60)
-        val layout = defaultHomeLayout(all, dock = emptyList(), folderIndex = 5, folderSize = 9)
-        val folders = layout.items.filterIsInstance<HomeItem.Folder>()
-        assertEquals(1, folders.size)
-        assertEquals(folders.single(), layout.items[5])
-        assertEquals(all.takeLast(9), folders.single().apps)
-        assertEquals(
-            "pages keep the given order",
-            all.dropLast(9),
-            layout.items.mapNotNull {
-                (it as? HomeItem.App)?.entry
-            },
-        )
-    }
-
-    @Test
-    fun `a sparse device gets no folder`() {
-        val layout = defaultHomeLayout(apps(12), dock = emptyList())
-        assertTrue(layout.items.none { it is HomeItem.Folder })
-        assertEquals(12, layout.items.size)
+        assertEquals(dockKeys, layout.dock.map { it.key }.toSet())
+        assertTrue(layout.items.none { it.key in dockKeys })
     }
 
     @Test
     fun `no apps means an empty layout and still one page`() {
-        val layout = defaultHomeLayout(emptyList(), dock = emptyList())
+        val layout = defaultHomeLayout(emptyList(), dock = emptyList()).fitted(24)
         assertTrue(layout.items.isEmpty())
-        assertEquals(1, paginate(layout.items, columns = 4, rows = 6).size)
+        assertEquals(1, layout.pages.size)
     }
 
     @Test
     fun `items flow across pages in order`() {
-        val items = apps(50).map { HomeItem.App(it) }
-        val pages = paginate(items, columns = 4, rows = 6)
+        val items = testApps(50).map { HomeItem.App(it) }
+        val pages = fitPages(listOf(items), capacity = 24)
         assertEquals(listOf(24, 24, 2), pages.map { it.size })
         assertEquals(items, pages.flatten())
+    }
+
+    @Test
+    fun `a page that overflows pushes into the next one and leaves the others alone`() {
+        val items = testApps(12).map { HomeItem.App(it) }
+        val pages = fitPages(listOf(items.take(5), items.subList(5, 8), items.drop(8)), capacity = 4)
+        assertEquals(
+            listOf(items.take(4), listOf(items[4]) + items.subList(5, 8), items.drop(8)),
+            pages,
+        )
+    }
+
+    @Test
+    fun `a layout that already fits is returned as it is`() {
+        val layout = HomeLayout(pages = listOf(testApps(3).map { HomeItem.App(it) }))
+        assertTrue(layout === layout.fitted(24))
     }
 
     @Test

@@ -3,8 +3,10 @@ package app.lucent.launcher.apps
 import android.app.ActivityOptions
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.content.pm.LauncherApps
 import android.content.pm.PackageManager
+import android.content.pm.ShortcutInfo
 import android.graphics.Bitmap
 import android.graphics.Rect
 import android.net.Uri
@@ -16,8 +18,10 @@ import android.provider.MediaStore
 import android.util.LruCache
 import android.view.View
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.unit.Density
+import androidx.core.graphics.drawable.toBitmap
 import app.lucent.launcher.R
 import app.lucent.launcher.icons.IconRenderer
 import app.lucent.launcher.icons.RenderedIcon
@@ -50,7 +54,34 @@ interface AppSource {
 
     /** Sensible dock contents for a first run. */
     fun defaultDock(apps: List<AppEntry>, slots: Int = 4): List<AppEntry>
+
+    /**
+     * The actions [app] publishes for its icon's menu, most important first. Empty unless
+     * Lucent is the home screen: the system shares shortcuts with nobody else.
+     */
+    suspend fun shortcuts(app: AppEntry, limit: Int = MAX_SHORTCUTS): List<AppShortcut>
+
+    /** The small picture of [shortcut], or null when it has none. */
+    suspend fun shortcutIcon(shortcut: AppShortcut, sizePx: Int): ImageBitmap? = null
+
+    fun launchShortcut(shortcut: AppShortcut, view: View, sourceBounds: Rect?): Boolean
+
+    /** Opens the system's page about [app]. */
+    fun showAppInfo(app: AppEntry, view: View, sourceBounds: Rect?)
+
+    /** False for apps that are part of the system and can only be disabled. */
+    fun canUninstall(app: AppEntry): Boolean
+
+    /** Hands [app] to the system's uninstaller, which asks the user to confirm. */
+    fun requestUninstall(app: AppEntry, view: View)
+
+    companion object {
+        const val MAX_SHORTCUTS = 4
+    }
 }
+
+/** A deep link an app offers from its icon. */
+class AppShortcut(val id: String, val label: String, val app: AppEntry, internal val info: ShortcutInfo? = null)
 
 /**
  * Access to installed apps through [LauncherApps], the API meant for launchers: it respects
@@ -153,6 +184,56 @@ class AppRepository(private val context: Context) : AppSource {
             picked.putIfAbsent(app.key, app)
         }
         return picked.values.take(slots)
+    }
+
+    override suspend fun shortcuts(app: AppEntry, limit: Int): List<AppShortcut> = withContext(Dispatchers.IO) {
+        runCatching {
+            if (!launcherApps.hasShortcutHostPermission()) return@runCatching emptyList()
+            val query = LauncherApps.ShortcutQuery()
+                .setPackage(app.packageName)
+                .setActivity(app.component)
+                .setQueryFlags(
+                    LauncherApps.ShortcutQuery.FLAG_MATCH_MANIFEST or LauncherApps.ShortcutQuery.FLAG_MATCH_DYNAMIC,
+                )
+            launcherApps.getShortcuts(query, app.user).orEmpty()
+                .filter { it.isEnabled }
+                // The app's own fixed actions first, then what it ranks highest.
+                .sortedWith(compareBy({ !it.isDeclaredInManifest }, { it.rank }))
+                .take(limit)
+                .map { AppShortcut(it.id, (it.shortLabel ?: it.longLabel)?.toString().orEmpty(), app, it) }
+        }.getOrDefault(emptyList())
+    }
+
+    override suspend fun shortcutIcon(shortcut: AppShortcut, sizePx: Int): ImageBitmap? =
+        withContext(Dispatchers.Default) {
+            runCatching {
+                val info = shortcut.info ?: return@runCatching null
+                launcherApps.getShortcutIconDrawable(info, context.resources.displayMetrics.densityDpi)
+                    ?.toBitmap(sizePx, sizePx)
+                    ?.asImageBitmap()
+            }.getOrNull()
+        }
+
+    override fun launchShortcut(shortcut: AppShortcut, view: View, sourceBounds: Rect?): Boolean {
+        val info = shortcut.info ?: return false
+        val options = ActivityOptions.makeCustomAnimation(view.context, R.anim.app_enter, R.anim.home_hold)
+        return runCatching { launcherApps.startShortcut(info, sourceBounds, options.toBundle()) }.isSuccess
+    }
+
+    override fun showAppInfo(app: AppEntry, view: View, sourceBounds: Rect?) {
+        runCatching { launcherApps.startAppDetailsActivity(app.component, app.user, sourceBounds, null) }
+    }
+
+    override fun canUninstall(app: AppEntry): Boolean = runCatching {
+        val info = launcherApps.getApplicationInfo(app.packageName, 0, app.user)
+        info != null && info.flags and ApplicationInfo.FLAG_SYSTEM == 0
+    }.getOrDefault(false)
+
+    override fun requestUninstall(app: AppEntry, view: View) {
+        val intent = Intent(Intent.ACTION_DELETE, Uri.fromParts("package", app.packageName, null))
+            .putExtra(Intent.EXTRA_USER, app.user)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { view.context.startActivity(intent) }
     }
 
     private companion object {

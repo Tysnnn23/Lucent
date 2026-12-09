@@ -12,6 +12,7 @@ import app.lucent.launcher.apps.AppEntry
 import app.lucent.launcher.apps.AppSearch
 import app.lucent.launcher.apps.AppSource
 import app.lucent.launcher.apps.suggestedApps
+import app.lucent.launcher.data.LayoutStore
 import app.lucent.launcher.data.LucentSettings
 import app.lucent.launcher.data.SettingsStore
 import app.lucent.launcher.data.UsageStore
@@ -44,15 +45,29 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     /** Null until the stored settings have been read, so nothing is ever drawn with defaults. */
     val settings: StateFlow<LucentSettings?> = mutableSettings.asStateFlow()
 
-    private val mutableLayout = MutableStateFlow(HomeLayout())
-    val layout: StateFlow<HomeLayout> = mutableLayout.asStateFlow()
+    private val layouts = LayoutStore(application)
+
+    /** The arrangement as the user made it; null until the first app list has arrived. */
+    private val arrangement = MutableStateFlow<HomeLayout?>(null)
+    private val pageCapacity = MutableStateFlow(DEFAULT_PAGE_CAPACITY)
+    private val history = History<HomeLayout>()
+    private val mutableHistoryState = MutableStateFlow(HistoryState())
+    private var folderCounter = 0
+
+    /** What the home screen shows: the arrangement, with no page holding more than fits. */
+    val layout: StateFlow<HomeLayout> = combine(arrangement, pageCapacity) { layout, capacity ->
+        layout?.fitted(capacity) ?: HomeLayout()
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, HomeLayout())
+
+    /** Whether there is something to undo or redo in the current editing session. */
+    val historyState: StateFlow<HistoryState> = mutableHistoryState.asStateFlow()
 
     private val usage = UsageStore(application)
     private val searchIndex = MutableStateFlow(AppSearch(emptyList()))
 
     /** Offered by search before anything is typed. */
-    val suggestions: StateFlow<List<AppEntry>> = combine(mutableLayout, usage.launchCounts) { layout, counts ->
-        suggestedApps(layout.apps, counts)
+    val suggestions: StateFlow<List<AppEntry>> = combine(arrangement, usage.launchCounts) { layout, counts ->
+        suggestedApps(layout?.apps.orEmpty(), counts)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     private val mutableWallpaperImage = MutableStateFlow<ImageBitmap?>(null)
@@ -73,6 +88,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         refreshApps()
         // Installs, removals and updates reach the home screen without a restart.
         viewModelScope.launch { repository.changes.collect { refreshApps() } }
+        viewModelScope.launch { persistLayout() }
     }
 
     /** In-memory first, so sliders stay at frame rate; disk writes are debounced. */
@@ -81,17 +97,87 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     /** Writes pending changes immediately, e.g. when the activity stops. */
     fun flush() {
         val snapshot = mutableSettings.value ?: return
-        viewModelScope.launch { store.save(snapshot) }
+        val arranged = arrangement.value
+        viewModelScope.launch {
+            store.save(snapshot)
+            if (arranged != null) layouts.save(arranged.toStored())
+        }
     }
 
     fun refreshApps() {
         viewModelScope.launch {
             val apps = repository.loadApps()
-            val dock = withContext(Dispatchers.Default) { repository.defaultDock(apps) }
-            val layout = defaultHomeLayout(apps, dock)
-            mutableLayout.value = layout
+            val saved = if (arrangement.value == null) layouts.load() else null
+            val dock = if (arrangement.value == null && saved == null) {
+                withContext(Dispatchers.Default) { repository.defaultDock(apps) }
+            } else {
+                emptyList()
+            }
+            // Read last, with nothing suspending after it: an edit made meanwhile is kept.
+            val known = arrangement.value?.toStored() ?: saved
+            val layout = if (known != null) reconcile(known, apps) else defaultHomeLayout(apps, dock)
+            if (arrangement.value != null && arrangement.value != layout) {
+                // Apps came or went: stepping back would bring back icons of apps that are gone.
+                history.clear()
+                publishHistory()
+            }
+            arrangement.value = layout
             searchIndex.value = AppSearch(layout.apps)
         }
+    }
+
+    /** How many items a page holds on this screen. */
+    fun setPageCapacity(capacity: Int) {
+        pageCapacity.value = capacity.coerceAtLeast(1)
+    }
+
+    /** Replaces the arrangement with [layout], an edit of what [HomeViewModel.layout] shows. */
+    fun commitLayout(layout: HomeLayout) {
+        val current = this.layout.value
+        if (layout == current) return
+        history.record(current)
+        arrangement.value = layout
+        publishHistory()
+    }
+
+    fun undo() {
+        arrangement.value = history.undo(layout.value) ?: return
+        publishHistory()
+    }
+
+    fun redo() {
+        arrangement.value = history.redo(layout.value) ?: return
+        publishHistory()
+    }
+
+    /** Leaving edit mode: pages left empty go, and so does the chance to undo. */
+    fun endEditing() {
+        arrangement.update { it?.withoutEmptyPages() }
+        history.clear()
+        publishHistory()
+    }
+
+    fun renameFolder(id: String, name: String) = commitLayout(layout.value.renameFolder(id, name))
+
+    /** An identity no folder of this layout has. */
+    fun newFolderId(): String {
+        val taken = layout.value.let {
+            it.dock + it.items
+        }.filterIsInstance<HomeItem.Folder>().mapTo(HashSet()) { it.id }
+        var id: String
+        do {
+            id = "f${System.currentTimeMillis().toString(36)}${folderCounter++}"
+        } while (id in taken)
+        return id
+    }
+
+    private fun publishHistory() {
+        mutableHistoryState.value = HistoryState(history.canUndo, history.canRedo)
+    }
+
+    @OptIn(FlowPreview::class)
+    private suspend fun persistLayout() {
+        arrangement.filterNotNull().debounce(SAVE_DEBOUNCE_MILLIS).collect { layouts.save(it.toStored()) }
     }
 
     /** Apps matching [query], best first. Cheap enough to call on every keystroke. */
@@ -120,5 +206,10 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     private companion object {
         const val SAVE_DEBOUNCE_MILLIS = 400L
+
+        /** Six rows of four, until the screen says how many rows it really has. */
+        const val DEFAULT_PAGE_CAPACITY = 24
     }
 }
+
+data class HistoryState(val canUndo: Boolean = false, val canRedo: Boolean = false)

@@ -24,6 +24,9 @@
         </intent>
     </queries>
 
+    <!-- Lets the "uninstall" action of an icon's menu open the system's own confirmation. -->
+    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
+
     <application
         android:name=".LucentApp"
         android:allowBackup="true"

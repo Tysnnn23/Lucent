@@ -1,0 +1,140 @@
+package app.lucent.launcher.home
+
+import app.lucent.launcher.apps.AppEntry
+
+/** A layout as it is kept on disk: app keys instead of apps, which may have gone since. */
+data class StoredLayout(val dock: List<StoredItem>, val pages: List<List<StoredItem>>)
+
+sealed interface StoredItem {
+    data class App(val key: String) : StoredItem
+
+    data class Folder(val id: String, val name: String?, val keys: List<String>) : StoredItem
+}
+
+fun HomeLayout.toStored(): StoredLayout {
+    fun HomeItem.stored(): StoredItem = when (this) {
+        is HomeItem.App -> StoredItem.App(key)
+        is HomeItem.Folder -> StoredItem.Folder(id, name, apps.map { it.key })
+    }
+    return StoredLayout(dock.map { it.stored() }, pages.map { page -> page.map { it.stored() } })
+}
+
+/**
+ * Rebuilds a stored layout against the apps installed now: apps that went away leave, a
+ * folder that lost everything leaves, and apps never seen before join the end of the last
+ * page. Every installed app ends up on the home screen exactly once.
+ */
+fun reconcile(stored: StoredLayout, apps: List<AppEntry>): HomeLayout {
+    val byKey = apps.associateBy { it.key }
+    val placed = HashSet<String>()
+
+    fun app(key: String): AppEntry? = byKey[key]?.takeIf { placed.add(key) }
+
+    fun StoredItem.live(): HomeItem? = when (this) {
+        is StoredItem.App -> app(key)?.let { HomeItem.App(it) }
+
+        is StoredItem.Folder -> {
+            // Apps beyond what a folder holds are not claimed: they come back as new apps below.
+            val members = ArrayList<AppEntry>()
+            for (key in keys) {
+                if (members.size == FOLDER_CAPACITY) break
+                app(key)?.let(members::add)
+            }
+            members.takeIf { it.isNotEmpty() }?.let { HomeItem.Folder(id, it, name) }
+        }
+    }
+
+    val dock = stored.dock.mapNotNull { it.live() }
+    val pages = stored.pages.map { page -> page.mapNotNull { it.live() } }.toMutableList()
+    val overflow = dock.drop(DOCK_CAPACITY)
+    val fresh = overflow + apps.filterNot { it.key in placed }.map { HomeItem.App(it) }
+    if (pages.isEmpty()) pages += emptyList<HomeItem>()
+    if (fresh.isNotEmpty()) pages[pages.lastIndex] = pages.last() + fresh
+    return HomeLayout(dock.take(DOCK_CAPACITY), pages).withoutEmptyPages()
+}
+
+/**
+ * A line-based text form: one record per line, fields separated by tabs. Plain enough to
+ * read in a bug report and to keep readable across versions.
+ */
+object LayoutCodec {
+    private const val HEADER = "lucent-layout\t1"
+
+    fun encode(layout: StoredLayout): String = buildString {
+        fun item(item: StoredItem) {
+            when (item) {
+                is StoredItem.App -> appendLine("app\t${item.key}")
+
+                is StoredItem.Folder -> {
+                    appendLine("folder\t${item.id}\t${escape(item.name.orEmpty())}")
+                    item.keys.forEach { appendLine("in\t$it") }
+                }
+            }
+        }
+        appendLine(HEADER)
+        appendLine("dock")
+        layout.dock.forEach(::item)
+        layout.pages.forEach { page ->
+            appendLine("page")
+            page.forEach(::item)
+        }
+    }
+
+    /** Null when [text] is not a layout this version understands. */
+    fun decode(text: String): StoredLayout? {
+        val lines = text.lineSequence().filter { it.isNotEmpty() }.toList()
+        if (lines.firstOrNull() != HEADER) return null
+        val dock = ArrayList<StoredItem>()
+        val pages = ArrayList<MutableList<StoredItem>>()
+        var section: MutableList<StoredItem>? = null
+        for (line in lines.drop(1)) {
+            val fields = line.split('\t')
+            when (fields[0]) {
+                "dock" -> section = dock
+
+                "page" -> section = ArrayList<StoredItem>().also { pages += it }
+
+                "app" -> section?.add(StoredItem.App(fields.getOrNull(1) ?: return null))
+
+                "folder" -> {
+                    val id = fields.getOrNull(1) ?: return null
+                    val name = unescape(fields.getOrNull(2).orEmpty()).ifEmpty { null }
+                    section?.add(StoredItem.Folder(id, name, emptyList()))
+                }
+
+                "in" -> {
+                    val key = fields.getOrNull(1) ?: return null
+                    val items = section ?: return null
+                    val folder = items.lastOrNull() as? StoredItem.Folder ?: return null
+                    items[items.lastIndex] = folder.copy(keys = folder.keys + key)
+                }
+
+                // A record from a newer version: skipped rather than losing the whole layout.
+                else -> Unit
+            }
+        }
+        return StoredLayout(dock, pages)
+    }
+
+    private fun escape(text: String) = text.replace("\\", "\\\\").replace("\t", "\\t").replace("\n", "\\n")
+
+    private fun unescape(text: String): String = buildString {
+        var index = 0
+        while (index < text.length) {
+            val char = text[index]
+            if (char == '\\' && index + 1 < text.length) {
+                index++
+                append(
+                    when (text[index]) {
+                        't' -> '\t'
+                        'n' -> '\n'
+                        else -> text[index]
+                    },
+                )
+            } else {
+                append(char)
+            }
+            index++
+        }
+    }
+}

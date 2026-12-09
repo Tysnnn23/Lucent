@@ -9,11 +9,9 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -26,19 +24,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -47,56 +43,43 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.max
 import androidx.compose.ui.util.lerp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import app.lucent.launcher.R
 import app.lucent.launcher.apps.AppEntry
 import app.lucent.launcher.glass.FrameMonitor
-import app.lucent.launcher.glass.GlassRole
-import app.lucent.launcher.glass.GlassSource
-import app.lucent.launcher.glass.LocalGlass
 import app.lucent.launcher.glass.ProvideGlass
-import app.lucent.launcher.glass.glass
 import app.lucent.launcher.glass.rememberGlassEnvironment
 import app.lucent.launcher.icons.AppIcon
+import app.lucent.launcher.icons.IconShape
 import app.lucent.launcher.icons.LocalAppRepository
 import app.lucent.launcher.motion.LucentSprings
 import app.lucent.launcher.motion.SpringValue
-import app.lucent.launcher.motion.pressable
 import app.lucent.launcher.motion.rememberHaptics
 import app.lucent.launcher.motion.rememberSpringValue
 import app.lucent.launcher.ui.DarkLucentColors
 import app.lucent.launcher.ui.LightLucentColors
 import app.lucent.launcher.ui.LocalLucentColors
-import app.lucent.launcher.ui.LucentType
 import app.lucent.launcher.wallpaper.WallpaperLayer
 import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.shapes.RoundedRectangle
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -104,8 +87,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
-
-internal val IconSize = 60.dp
 
 /** Height one row of icons needs: icon, caption and the breathing room between rows. */
 private val RowPitch = 100.dp
@@ -116,20 +97,11 @@ private val PageTopPadding = 10.dp
 private val FrameMeterRoom = 44.dp
 private val PageSidePadding = 14.dp
 
-private val DockHeight = 92.dp
-private val DockShape = RoundedRectangle(34.dp)
 private val DockBottomGap = 10.dp
-private val IndicatorHeight = 24.dp
-private val IndicatorShape = RoundedRectangle(12.dp)
 private val IndicatorGap = 8.dp
-private val DotPitch = 14.dp
-private val SearchPillWidth = 104.dp
 
 /** Finger travel that fully opens search when the home screen is pulled down. */
 private val SearchPullDistance = 180.dp
-
-/** How long the dots stay after the pages stop, before the pill reads "Search" again. */
-private const val DOTS_LINGER_MILLIS = 900L
 
 /** How far the page behind an open folder is dimmed and defocused (live tiers). */
 private const val RECEDED_ALPHA = 0.45f
@@ -145,9 +117,19 @@ private const val LAUNCH_GRACE_MILLIS = 1200L
 private const val STRESS_TIME_SCALE = 8f
 private const val METER_REFRESH_MILLIS = 500L
 
+// Dragging an icon.
+private val TouchSlack = 10.dp
+private val EdgeWidth = 30.dp
+private val MergeRadius = 24.dp
+private const val LIFT_SCALE = 1.16f
+private const val HALO_SCALE = 1.3f
+
+/** A dropped icon that never reports having landed is put down anyway after this long. */
+private const val LANDING_TIMEOUT_MILLIS = 1200L
+
 /**
- * The home screen: pages of every installed app over the wallpaper, a glass dock, folders,
- * and the glass controls.
+ * The home screen: pages of apps and folders over the wallpaper, a glass dock, search, and an
+ * edit mode in which everything can be rearranged by hand.
  *
  * @param homePresses Home pressed while the screen is already in front.
  * @param resumes the screen came back to the front (from an app, from recents).
@@ -165,6 +147,7 @@ fun HomeScreen(
     // than showing glass with the wrong look.
     val settings = viewModel.settings.collectAsStateWithLifecycle().value ?: return
     val layout by viewModel.layout.collectAsStateWithLifecycle()
+    val historyState by viewModel.historyState.collectAsStateWithLifecycle()
     val wallpaperImage by viewModel.wallpaperImage.collectAsStateWithLifecycle()
     val report by frameMonitor.report.collectAsStateWithLifecycle()
     val defaultHome by isDefaultHome.collectAsStateWithLifecycle()
@@ -175,7 +158,8 @@ fun HomeScreen(
     val view = LocalView.current
     val density = LocalDensity.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val haptics = rememberHaptics()
+    val focusManager = LocalFocusManager.current
+    val haptics by rememberUpdatedState(rememberHaptics())
 
     SideEffect {
         glass.settings = settings.glass
@@ -191,49 +175,101 @@ fun HomeScreen(
     val dive = rememberSpringValue(ARRIVAL_DIVE)
     val search = rememberSpringValue(0f)
     val card = rememberSpringValue(0f)
-    var cardLaunch by remember { mutableStateOf<CardLaunch?>(null) }
+    val menu = rememberSpringValue(0f)
+    val edit = rememberSpringValue(0f)
     val stressOffset = rememberSpringValue(0f)
+    var cardLaunch by remember { mutableStateOf<CardLaunch?>(null) }
+    var menuTarget by remember { mutableStateOf<MenuTarget?>(null) }
     var divePivot by remember { mutableStateOf(Offset.Unspecified) }
     var launches by remember { mutableIntStateOf(0) }
-    var openFolder by remember { mutableStateOf<HomeItem.Folder?>(null) }
+    var openFolderKey by remember { mutableStateOf<String?>(null) }
+    var lastFolder by remember { mutableStateOf<HomeItem.Folder?>(null) }
     var folderTile by remember { mutableStateOf(Rect.Zero) }
     val folderVisible by remember { derivedStateOf { folder.value > 0.002f || folder.target > 0f } }
     val panelVisible by remember { derivedStateOf { panel.value > 0.002f || panel.target > 0f } }
     val promptVisible by remember { derivedStateOf { prompt.value > 0.002f || prompt.target > 0f } }
     val searchVisible by remember { derivedStateOf { search.value > 0.002f || search.target > 0f } }
     val cardVisible by remember { derivedStateOf { card.value > 0.002f || card.target > 0f } }
+    val menuVisible by remember { derivedStateOf { menu.value > 0.002f || menu.target > 0f } }
+    val editVisible by remember { derivedStateOf { edit.value > 0.002f || edit.target > 0f } }
     val suggestions by viewModel.suggestions.collectAsStateWithLifecycle()
     val iconPx = with(density) { IconSize.roundToPx() }
     var stress by rememberSaveable { mutableStateOf(false) }
     val wallpaperTime = remember { mutableFloatStateOf(0f) }
 
-    val closeFolder = { folder.animateTo(0f) }
+    // The icon in the air: where its centre is, how far it is lifted, how far it has sunk
+    // into the folder it was dropped on.
+    val dragX = rememberSpringValue(0f)
+    val dragY = rememberSpringValue(0f)
+    val lift = rememberSpringValue(0f)
+    val sink = rememberSpringValue(0f)
+    val halo = rememberSpringValue(0f)
+    var haloCenter by remember { mutableStateOf(Offset.Zero) }
+    var grab by remember { mutableStateOf(Offset.Zero) }
+    val editTime = remember { mutableFloatStateOf(0f) }
+    var pageCount by remember { mutableIntStateOf(1) }
+    val session = remember {
+        EditSession(newFolderId = viewModel::newFolderId) { direction ->
+            val current = pagePosition.target.roundToInt()
+            val target = (current + direction).coerceIn(0, pageCount - 1)
+            if (target != current) {
+                pagePosition.animateTo(target.toFloat(), LucentSprings.page())
+                haptics.tick()
+            }
+            target != current
+        }
+    }
+    val visuals = remember {
+        EditVisuals(strength = { edit.value }, time = { editTime.floatValue }, airborne = { session.dragged?.key })
+    }
+    // While an icon is in the air the screen shows the layout with room made for it.
+    val shown = session.preview ?: layout
+    val liveFolder = openFolderKey?.let { key -> (layout.dock + layout.items).firstOrNull { it.key == key } }
+        as? HomeItem.Folder
+    SideEffect { if (liveFolder != null) lastFolder = liveFolder }
+
+    val closeFolder = {
+        // Leaving the name field keeps what was typed in it.
+        focusManager.clearFocus()
+        folder.animateTo(0f)
+    }
+    val openFolderAt = { item: HomeItem.Folder, bounds: Rect ->
+        openFolderKey = item.key
+        lastFolder = item
+        folderTile = bounds
+        haptics.tap()
+        folder.animateTo(1f)
+    }
     val closePanel = { panel.animateTo(0f, LucentSprings.snappy()) }
     val dismissPrompt = { viewModel.update { it.copy(homePromptDismissed = true) } }
     val closeSearch = { search.animateTo(0f) }
-    val openPanel = {
-        haptics.longPress()
-        panel.animateTo(1f)
+    val closeMenu = { menu.animateTo(0f, LucentSprings.snappy()) }
+    val openPanel = { panel.animateTo(1f) }
+    val startEditing = {
+        if (!session.editing) {
+            session.editing = true
+            edit.animateTo(1f)
+        }
+    }
+    val stopEditing = {
+        if (session.editing) {
+            session.editing = false
+            edit.animateTo(0f)
+            viewModel.endEditing()
+        }
+    }
+    // The opening is played here, by the home screen, on its own spring: a card in the icon's
+    // colour grows out of the icon and the app fades in over it.
+    val playOpening: (AppEntry, Rect?) -> Unit = { app, bounds ->
+        cardLaunch = CardLaunch(bounds, viewModel.repository.cachedIcon(app, iconPx))
+        divePivot = bounds?.center ?: Offset.Unspecified
+        card.snapTo(0f)
+        card.animateTo(1f, LucentSprings.launch())
+        dive.animateTo(1f, LucentSprings.launch())
+        launches++
     }
     val launch: (AppEntry, Rect?) -> Unit = { app, bounds ->
-        val source = bounds?.let {
-            android.graphics.Rect(
-                it.left.roundToInt(),
-                it.top.roundToInt(),
-                it.right.roundToInt(),
-                it.bottom.roundToInt(),
-            )
-        }
-        if (viewModel.launch(app, view, source)) {
-            // The opening is played here, by the home screen, on its own spring: a card in
-            // the icon's colour grows out of the icon and the app fades in over it.
-            cardLaunch = CardLaunch(bounds, viewModel.repository.cachedIcon(app, iconPx))
-            divePivot = bounds?.center ?: Offset.Unspecified
-            card.snapTo(0f)
-            card.animateTo(1f, LucentSprings.launch())
-            dive.animateTo(1f, LucentSprings.launch())
-            launches++
-        }
+        if (viewModel.launch(app, view, bounds?.toAndroidRect())) playOpening(app, bounds)
     }
 
     // The screen settles into place when it first appears and every time it comes back.
@@ -249,6 +285,7 @@ fun HomeScreen(
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
         card.snapTo(0f)
         search.snapTo(0f)
+        menu.snapTo(0f)
     }
     // A launch that never takes the screen (refused, or a dialog-sized window) must not leave
     // the card up: it shrinks back into its icon.
@@ -270,23 +307,35 @@ fun HomeScreen(
         when {
             prompt.target > 0f -> dismissPrompt()
             panel.target > 0f -> closePanel()
+            menu.target > 0f -> closeMenu()
             search.target > 0f -> closeSearch()
             folder.target > 0f -> closeFolder()
+            session.editing -> stopEditing()
         }
     }
     LaunchedEffect(homePresses) {
         homePresses.collect {
-            when {
-                panel.target > 0f || folder.target > 0f || search.target > 0f -> {
-                    closePanel()
-                    closeFolder()
-                    closeSearch()
-                }
-
+            val somethingOpen = panel.target > 0f ||
+                folder.target > 0f ||
+                search.target > 0f ||
+                menu.target > 0f ||
+                session.editing
+            if (somethingOpen) {
+                closePanel()
+                closeFolder()
+                closeSearch()
+                closeMenu()
+                stopEditing()
+            } else {
                 // Home on the home screen leads back to the first page.
-                else -> pagePosition.animateTo(0f, LucentSprings.page())
+                pagePosition.animateTo(0f, LucentSprings.page())
             }
         }
+    }
+
+    // A folder that no longer exists (its last app was dragged out) cannot stay open.
+    LaunchedEffect(liveFolder == null) {
+        if (liveFolder == null && folder.target > 0f) folder.animateTo(0f)
     }
 
     // Stress test: content sweeps behind the glass and the wallpaper animates, so every glass
@@ -323,6 +372,22 @@ fun HomeScreen(
         }
     }
 
+    // The clock of the shiver; it runs on until the shiver has died down.
+    LaunchedEffect(editVisible) {
+        if (!editVisible) return@LaunchedEffect
+        val start = withFrameNanos { it }
+        while (true) withFrameNanos { editTime.floatValue = (it - start) / 1e9f }
+    }
+
+    // A dropped icon whose landing was interrupted must not stay hidden.
+    val landing = session.dragged != null && !session.held
+    LaunchedEffect(landing) {
+        if (landing) {
+            delay(LANDING_TIMEOUT_MILLIS)
+            session.finish()
+        }
+    }
+
     // Render every icon in the background as soon as the app list is known, so no page ever
     // has to wait for its icons the first time it is swiped in.
     LaunchedEffect(layout, iconPx) {
@@ -349,8 +414,8 @@ fun HomeScreen(
 
     val pullPx = with(density) { SearchPullDistance.toPx() }
 
-    // What pushes the pages back: an open folder or search, whichever is further along.
-    val recede: () -> Float = { max(folder.value, search.value).coerceIn(0f, 1f) }
+    // What pushes the pages back: an open folder, search or a menu, whichever is further along.
+    val recede: () -> Float = { max(max(folder.value, search.value), menu.value).coerceIn(0f, 1f) }
 
     ProvideGlass(glass) {
         CompositionLocalProvider(
@@ -365,7 +430,42 @@ fun HomeScreen(
                 // their glass does not have to be re-blurred while pages move.
                 val pageBottom = bottomInset + DockBottomGap + DockHeight + IndicatorGap * 2 + IndicatorHeight
                 val rows = rowsThatFit((maxHeight - pageTop - pageBottom).value, RowPitch.value)
-                val pages = remember(layout.items, rows) { paginate(layout.items, HOME_COLUMNS, rows) }
+                val geometry = remember(maxWidth, maxHeight, pageTop, pageBottom, rows, density) {
+                    with(density) {
+                        val grid = GridGeometry(
+                            top = pageTop.toPx(),
+                            width = maxWidth.toPx(),
+                            height = (maxHeight - pageTop - pageBottom).toPx(),
+                            sidePadding = PageSidePadding.toPx(),
+                            columns = HOME_COLUMNS,
+                            rows = rows,
+                            iconSize = IconSize.toPx(),
+                            contentHeight = CellContentHeight.toPx(),
+                        )
+                        val dock = DockGeometry(
+                            left = DockSideMargin.toPx(),
+                            top = (maxHeight - bottomInset - DockBottomGap - DockHeight).toPx(),
+                            width = (maxWidth - DockSideMargin * 2).toPx(),
+                            height = DockHeight.toPx(),
+                            sidePadding = DockInnerPadding.toPx(),
+                            iconSize = IconSize.toPx(),
+                        )
+                        HomeGeometry(grid, dock, edgeWidth = EdgeWidth.toPx(), innerRadius = MergeRadius.toPx())
+                    }
+                }
+                val grid = geometry.grid
+                LaunchedEffect(grid.capacity) { viewModel.setPageCapacity(grid.capacity) }
+
+                // Edit mode always offers one more, empty page to drop things on.
+                val pages = remember(shown.pages, session.editing) {
+                    if (session.editing && shown.pages.last().isNotEmpty()) {
+                        shown.pages + listOf(emptyList())
+                    } else {
+                        shown.pages
+                    }
+                }
+                SideEffect { pageCount = pages.size }
+                val page = pagePosition.target.roundToInt().coerceIn(0, pages.lastIndex)
 
                 LaunchedEffect(pages.size) {
                     if (pagePosition.target > pages.lastIndex) {
@@ -373,111 +473,303 @@ fun HomeScreen(
                     }
                 }
 
-                // Everything in this box is what floating glass (dock, open folder, panel) sees.
-                Box(Modifier.fillMaxSize().layerBackdrop(glass.contentBackdrop)) {
-                    WallpaperLayer(
-                        wallpaper = settings.wallpaper,
-                        image = wallpaperImage,
-                        time = { wallpaperTime.floatValue },
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .graphicsLayer {
-                                val scale = lerp(1f, DIVE_WALLPAPER_SCALE, dive.value.coerceAtLeast(0f))
-                                scaleX = scale
-                                scaleY = scale
+                /** Centre of [key]'s icon if it is in the dock or on the page in view. */
+                fun centerOf(layout: HomeLayout, key: String): Offset? {
+                    val slot = layout.dock.indexOfFirst { it.key == key }
+                    if (slot >= 0) return geometry.dock.slotCenter(slot, layout.dock.size)
+                    val index = layout.pages.getOrNull(page)?.indexOfFirst { it.key == key } ?: -1
+                    return if (index >= 0) grid.iconCenter(index) else null
+                }
+
+                // While an icon is held, what it is over is read once per frame: dwell times
+                // then run even when the finger is perfectly still.
+                LaunchedEffect(session.held, geometry) {
+                    while (session.held) {
+                        withFrameNanos { nanos ->
+                            val current = pagePosition.target.roundToInt()
+                            val hit = geometry.hit(Offset(dragX.value, dragY.value), current, session.dockSlots)
+                            session.hover(hit, nanos / 1_000_000)
+                        }
+                    }
+                }
+                val mergeTarget = session.mergeTarget
+                LaunchedEffect(mergeTarget) {
+                    val center = mergeTarget?.let { centerOf(shown, it) }
+                    if (center != null) {
+                        haloCenter = center
+                        haptics.tick()
+                        halo.animateTo(1f, LucentSprings.snappy())
+                    } else {
+                        halo.animateTo(0f, LucentSprings.snappy())
+                    }
+                }
+
+                val slack = with(density) { TouchSlack.toPx() }
+                val host = object : EditGestureHost {
+                    override val editing: Boolean get() = session.editing
+
+                    override fun itemAt(position: Offset): Touched? {
+                        val open = liveFolder
+                        if (folderVisible) {
+                            if (open == null || folder.value < 0.9f) return null
+                            val (index, center) = folderAppAt(position, glass.rootSize, open.apps.size, density)
+                                ?: return null
+                            return Touched(HomeItem.App(open.apps[index]), center, inFolder = true)
+                        }
+                        geometry.dock.iconAt(position, shown.dock.size, slack)?.let { slot ->
+                            return Touched(shown.dock[slot], geometry.dock.slotCenter(slot, shown.dock.size))
+                        }
+                        // A page still on its way has no icon to pick up yet.
+                        if (abs(pagePosition.value - page) > 0.05f) return null
+                        val index = grid.iconAt(position, slack) ?: return null
+                        val item = pages[page].getOrNull(index) ?: return null
+                        return Touched(item, grid.iconCenter(index))
+                    }
+
+                    override fun onHold(position: Offset, touched: Touched?): HoldAnswer {
+                        if (menu.target > 0f || session.dragged != null || stress) return HoldAnswer.Ignore
+                        // In edit mode an icon follows the finger as soon as it moves, and a
+                        // tap still reaches whatever was tapped.
+                        if (session.editing) return if (touched != null) HoldAnswer.Arm else HoldAnswer.Ignore
+                        if (touched == null) {
+                            // Holding the wallpaper itself starts editing.
+                            if (folderVisible) return HoldAnswer.Ignore
+                            haptics.longPress()
+                            startEditing()
+                            return HoldAnswer.Claim
+                        }
+                        haptics.longPress()
+                        when (val item = touched.item) {
+                            is HomeItem.App -> {
+                                menuTarget = MenuTarget(item.entry, Rect(touched.center, iconPx / 2f))
+                                menu.animateTo(1f)
                             }
-                            .layerBackdrop(glass.wallpaperBackdrop),
-                    )
-                    Box(
-                        Modifier.fillMaxSize().graphicsLayer {
-                            // An open folder or search takes the stage: the pages recede, dim
-                            // and go out of focus. The static tier never blurs live content, so there
-                            // they fade out instead.
-                            val p = recede()
-                            val live = !glass.useStaticBackdrop
-                            val receded = lerp(1f, 0.94f, p)
-                            translationY = stressOffset.value
-                            scaleX = receded
-                            scaleY = receded
-                            alpha = lerp(1f, if (live) RECEDED_ALPHA else 0f, p)
-                            renderEffect = if (live && p > 0.001f) {
-                                val radius = RecededBlur.toPx() * p
-                                BlurEffect(radius, radius, TileMode.Decal)
-                            } else {
-                                null
-                            }
-                            diveLayer()
-                        },
-                    ) {
-                        HomePager(
-                            pageCount = pages.size,
-                            position = pagePosition,
-                            enabled = !stress && !folderVisible && !searchVisible,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(top = pageTop, bottom = pageBottom)
-                                // Pulling the home screen down opens search under the finger.
-                                .draggable(
-                                    state = rememberDraggableState { delta ->
-                                        val pulled = search.value + delta / pullPx
-                                        search.snapTo(pulled.coerceIn(0f, 1.1f))
-                                    },
-                                    orientation = Orientation.Vertical,
-                                    enabled = !stress && !folderVisible,
-                                    onDragStopped = { velocity ->
-                                        val perSecond = velocity / pullPx
-                                        val opens = search.value + perSecond * 0.15f > 0.5f
-                                        if (opens) haptics.tick()
-                                        search.animateTo(if (opens) 1f else 0f, initialVelocity = perSecond)
-                                    },
-                                )
-                                // A long press on empty space opens Lucent's settings.
-                                .pointerInput(Unit) { detectTapGestures(onLongPress = { openPanel() }) },
-                        ) { index ->
-                            HomePage(
-                                items = pages.getOrElse(index) { emptyList() },
-                                rows = rows,
-                                hiddenFolder = { if (folderVisible) openFolder?.key else null },
-                                onLaunch = launch,
-                                onFolderClick = { item, bounds ->
-                                    openFolder = item
-                                    folderTile = bounds
-                                    haptics.tap()
-                                    folder.animateTo(1f)
-                                },
-                            )
+
+                            is HomeItem.Folder -> startEditing()
+                        }
+                        return HoldAnswer.Claim
+                    }
+
+                    override fun onDragStart(touched: Touched, position: Offset) {
+                        closeMenu()
+                        startEditing()
+                        if (touched.inFolder) closeFolder()
+                        session.begin(touched.item, layout, grid.capacity)
+                        grab = touched.center - position
+                        dragX.snapTo(touched.center.x)
+                        dragY.snapTo(touched.center.y)
+                        sink.snapTo(0f)
+                        lift.animateTo(1f, LucentSprings.snappy())
+                        haptics.tick()
+                    }
+
+                    override fun onDrag(position: Offset) {
+                        dragX.snapTo(position.x + grab.x)
+                        dragY.snapTo(position.y + grab.y)
+                    }
+
+                    override fun onDragEnd(velocity: Offset) {
+                        val item = session.dragged ?: return
+                        val drop = session.drop()
+                        if (drop.changed) {
+                            viewModel.commitLayout(drop.layout)
+                            haptics.confirm()
+                        }
+                        lift.animateTo(0f)
+                        if (drop.into != null) sink.animateTo(1f)
+                        // The icon flies on from the finger's own speed to where it now lives.
+                        val home = centerOf(drop.layout, drop.into ?: item.key)
+                        if (home == null) {
+                            session.finish()
+                        } else {
+                            dragX.animateTo(home.x, initialVelocity = velocity.x)
+                            dragY.animateTo(home.y, initialVelocity = velocity.y, onSettled = { session.finish() })
                         }
                     }
                 }
 
-                Box(Modifier.fillMaxSize().graphicsLayer { diveLayer() }) {
-                    Column(
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .navigationBarsPadding()
-                            .padding(bottom = DockBottomGap),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        SearchPill(
-                            pageCount = pages.size,
-                            position = pagePosition,
-                            recede = recede,
-                            onClick = { search.animateTo(1f) },
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .editGestures(enabled = !panelVisible && !searchVisible && !promptVisible, host = host),
+                ) {
+                    // Everything in this box is what floating glass (dock, open folder, panel) sees.
+                    Box(Modifier.fillMaxSize().layerBackdrop(glass.contentBackdrop)) {
+                        WallpaperLayer(
+                            wallpaper = settings.wallpaper,
+                            image = wallpaperImage,
+                            time = { wallpaperTime.floatValue },
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    val scale = lerp(1f, DIVE_WALLPAPER_SCALE, dive.value.coerceAtLeast(0f))
+                                    scaleX = scale
+                                    scaleY = scale
+                                }
+                                .layerBackdrop(glass.wallpaperBackdrop),
                         )
-                        Spacer(Modifier.height(IndicatorGap))
-                        Dock(apps = layout.dock, recede = recede, onLaunch = launch)
+                        MergeHalo(progress = halo, center = { haloCenter })
+                        Box(
+                            Modifier.fillMaxSize().graphicsLayer {
+                                // An open folder, search or a menu takes the stage: the pages
+                                // recede, dim and go out of focus. The static tier never blurs
+                                // live content, so there they fade out instead.
+                                val p = recede()
+                                val live = !glass.useStaticBackdrop
+                                val receded = lerp(1f, 0.94f, p)
+                                translationY = stressOffset.value
+                                scaleX = receded
+                                scaleY = receded
+                                alpha = lerp(1f, if (live) RECEDED_ALPHA else 0f, p)
+                                renderEffect = if (live && p > 0.001f) {
+                                    val radius = RecededBlur.toPx() * p
+                                    BlurEffect(radius, radius, TileMode.Decal)
+                                } else {
+                                    null
+                                }
+                                diveLayer()
+                            },
+                        ) {
+                            HomePager(
+                                pageCount = pages.size,
+                                position = pagePosition,
+                                enabled = !stress && !folderVisible && !searchVisible && !menuVisible,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(top = pageTop, bottom = pageBottom)
+                                    // Pulling the home screen down opens search under the finger.
+                                    .draggable(
+                                        state = rememberDraggableState { delta ->
+                                            val pulled = search.value + delta / pullPx
+                                            search.snapTo(pulled.coerceIn(0f, 1.1f))
+                                        },
+                                        orientation = Orientation.Vertical,
+                                        enabled = !stress && !folderVisible && !session.editing,
+                                        onDragStopped = { velocity ->
+                                            val perSecond = velocity / pullPx
+                                            val opens = search.value + perSecond * 0.15f > 0.5f
+                                            if (opens) haptics.tick()
+                                            search.animateTo(if (opens) 1f else 0f, initialVelocity = perSecond)
+                                        },
+                                    )
+                                    // A tap on empty space ends editing. Icons do not react to
+                                    // taps while they are being arranged, so a tap on one falls
+                                    // through to here and must be told apart.
+                                    .pointerInput(grid) {
+                                        detectTapGestures { at ->
+                                            val onIcon = grid.iconAt(Offset(at.x, at.y + grid.top), slack) != null
+                                            if (!onIcon) stopEditing()
+                                        }
+                                    },
+                            ) { index ->
+                                HomePage(
+                                    items = pages.getOrElse(index) { emptyList() },
+                                    grid = grid,
+                                    editing = session.editing,
+                                    visuals = visuals,
+                                    hiddenFolder = { if (folderVisible) openFolderKey else null },
+                                    onLaunch = launch,
+                                    onFolderClick = openFolderAt,
+                                    onUninstall = { viewModel.repository.requestUninstall(it, view) },
+                                )
+                            }
+                        }
                     }
-                }
 
-                val shownFolder = openFolder
-                if (folderVisible && shownFolder != null) {
-                    FolderOverlay(
-                        progress = folder,
-                        tileBounds = folderTile,
-                        apps = shownFolder.apps,
-                        onDismiss = closeFolder,
-                        onLaunch = launch,
-                    )
+                    Box(Modifier.fillMaxSize().graphicsLayer { diveLayer() }) {
+                        Column(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .navigationBarsPadding()
+                                .padding(bottom = DockBottomGap),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            // In edit mode the search pill hands its place to the edit controls.
+                            Box(Modifier.fillMaxWidth().height(EditBarHeight), contentAlignment = Alignment.Center) {
+                                SearchPill(
+                                    pageCount = pages.size,
+                                    position = pagePosition,
+                                    hide = { max(recede(), edit.value) },
+                                    enabled = !session.editing,
+                                    onClick = { search.animateTo(1f) },
+                                )
+                                if (editVisible) {
+                                    EditBar(
+                                        shown = { edit.value * (1f - recede()) },
+                                        canUndo = historyState.canUndo,
+                                        canRedo = historyState.canRedo,
+                                        onSettings = openPanel,
+                                        onUndo = {
+                                            haptics.tick()
+                                            viewModel.undo()
+                                        },
+                                        onRedo = {
+                                            haptics.tick()
+                                            viewModel.redo()
+                                        },
+                                        onDone = stopEditing,
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(IndicatorGap - (EditBarHeight - IndicatorHeight) / 2))
+                            Dock(
+                                items = shown.dock,
+                                geometry = geometry.dock,
+                                editing = session.editing,
+                                visuals = visuals,
+                                recede = recede,
+                                hiddenFolder = { if (folderVisible) openFolderKey else null },
+                                onLaunch = launch,
+                                onFolderClick = openFolderAt,
+                                onUninstall = { viewModel.repository.requestUninstall(it, view) },
+                            )
+                        }
+                    }
+
+                    val shownFolder = liveFolder ?: lastFolder
+                    if (folderVisible && shownFolder != null) {
+                        FolderOverlay(
+                            progress = folder,
+                            tileBounds = folderTile,
+                            folder = shownFolder,
+                            launchEnabled = !session.editing,
+                            onRename = { viewModel.renameFolder(shownFolder.id, it) },
+                            onDismiss = closeFolder,
+                            onLaunch = launch,
+                        )
+                    }
+
+                    val airborne = session.dragged
+                    if (airborne != null) DragOverlay(airborne, dragX, dragY, lift, sink)
+
+                    val menuFor = menuTarget
+                    if (menuVisible && menuFor != null) {
+                        ItemMenu(
+                            progress = menu,
+                            target = menuFor,
+                            onShortcut = { shortcut ->
+                                closeMenu()
+                                val bounds = menuFor.bounds
+                                if (viewModel.repository.launchShortcut(shortcut, view, bounds.toAndroidRect())) {
+                                    playOpening(menuFor.app, bounds)
+                                }
+                            },
+                            onEditHome = {
+                                closeMenu()
+                                closeFolder()
+                                startEditing()
+                            },
+                            onAppInfo = {
+                                closeMenu()
+                                viewModel.repository.showAppInfo(menuFor.app, view, menuFor.bounds.toAndroidRect())
+                            },
+                            onUninstall = {
+                                closeMenu()
+                                viewModel.repository.requestUninstall(menuFor.app, view)
+                            },
+                            onDismiss = closeMenu,
+                        )
+                    }
                 }
 
                 if (settings.showFrameMeter) {
@@ -534,169 +826,51 @@ fun HomeScreen(
     }
 }
 
-/** An app icon that launches its app, growing the new window out of the icon's bounds. */
-@Composable
-internal fun LaunchableIcon(app: AppEntry, onLaunch: (AppEntry, Rect?) -> Unit, modifier: Modifier = Modifier) {
-    val coordinates = remember { arrayOfNulls<LayoutCoordinates>(1) }
-    AppIcon(
-        app = app,
-        size = IconSize,
-        modifier = modifier
-            .pressable { onLaunch(app, coordinates[0]?.takeIf { it.isAttached }?.boundsInWindow()) }
-            .onGloballyPositioned { coordinates[0] = it },
-    )
-}
-
-@Composable
-internal fun IconLabel(text: String, modifier: Modifier = Modifier, style: TextStyle = LucentType.iconLabel) {
-    BasicText(
-        text = text,
-        modifier = modifier,
-        style = style,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-    )
-}
+private fun Rect.toAndroidRect() =
+    android.graphics.Rect(left.roundToInt(), top.roundToInt(), right.roundToInt(), bottom.roundToInt())
 
 /**
- * One page of the grid. Rows share the height evenly and every page has the same number of
- * rows, so icons sit at the same places on every page.
+ * The icon in the air. It is drawn above everything, apart from its cell, so it can cross
+ * from a page to the dock or out of a folder without ever being re-created.
  *
- * @param hiddenFolder key of the folder currently shown by the overlay, if any.
+ * @param sink 0 while carried, 1 once swallowed by the folder it was dropped on.
  */
 @Composable
-private fun HomePage(
-    items: List<HomeItem>,
-    rows: Int,
-    hiddenFolder: () -> String?,
-    onLaunch: (AppEntry, Rect?) -> Unit,
-    onFolderClick: (HomeItem.Folder, Rect) -> Unit,
-) {
-    Column(Modifier.fillMaxSize().padding(horizontal = PageSidePadding)) {
-        repeat(rows) { row ->
-            Row(Modifier.fillMaxWidth().weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                repeat(HOME_COLUMNS) { column ->
-                    val item = items.getOrNull(row * HOME_COLUMNS + column)
-                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                        when (item) {
-                            is HomeItem.App -> key(item.key) {
-                                LaunchableIcon(item.entry, onLaunch)
-                                Spacer(Modifier.height(6.dp))
-                                IconLabel(item.entry.label, Modifier.padding(horizontal = 2.dp))
-                            }
-
-                            is HomeItem.Folder -> key(item.key) {
-                                FolderTile(
-                                    apps = item.apps,
-                                    hidden = { hiddenFolder() == item.key },
-                                    onClick = { bounds -> onFolderClick(item, bounds) },
-                                )
-                                Spacer(Modifier.height(6.dp))
-                                IconLabel(stringResource(R.string.folder_default_name))
-                            }
-
-                            null -> Unit
-                        }
-                    }
-                }
+private fun DragOverlay(item: HomeItem, x: SpringValue, y: SpringValue, lift: SpringValue, sink: SpringValue) {
+    Box(Modifier.fillMaxSize()) {
+        Box(
+            Modifier.size(IconSize).graphicsLayer {
+                val sunk = sink.value.coerceIn(0f, 1f)
+                val scale = lerp(1f, LIFT_SCALE, lift.value) * lerp(1f, 0.35f, sunk)
+                translationX = x.value - size.width / 2f
+                translationY = y.value - size.height / 2f
+                scaleX = scale
+                scaleY = scale
+                alpha = lerp(1f, 0.92f, lift.value.coerceIn(0f, 1f)) * (1f - sunk)
+            },
+        ) {
+            when (item) {
+                is HomeItem.App -> AppIcon(item.entry, IconSize)
+                is HomeItem.Folder -> FolderTile(item.apps, hidden = { false }, enabled = false, onClick = {})
             }
         }
     }
 }
 
-/**
- * The pill above the dock. At rest it reads "Search" and opens search; while pages move it
- * shows one dot per page, the current page's being the bright one.
- */
+/** A soft plate swelling behind the icon that would take the dragged app in. */
 @Composable
-private fun SearchPill(pageCount: Int, position: SpringValue, recede: () -> Float, onClick: () -> Unit) {
-    val glass = LocalGlass.current
-    val dots = rememberSpringValue(0f)
-    val moving by remember(position) {
-        derivedStateOf { abs(position.value - position.value.roundToInt()) > 0.002f }
-    }
-    LaunchedEffect(moving, pageCount) {
-        if (moving && pageCount > 1) {
-            dots.animateTo(1f, LucentSprings.snappy())
-        } else {
-            delay(DOTS_LINGER_MILLIS)
-            dots.animateTo(0f, LucentSprings.snappy())
-        }
-    }
-    // Recomposes when the nearest page changes, not on every frame of a swipe.
-    val nearest by remember(position, pageCount) {
-        derivedStateOf { position.value.roundToInt().coerceIn(0, (pageCount - 1).coerceAtLeast(0)) }
-    }
-    val label = stringResource(R.string.search)
-    val description = label + ", " + stringResource(R.string.page_indicator, nearest + 1, pageCount)
+private fun MergeHalo(progress: SpringValue, center: () -> Offset) {
+    val shape = remember { IconShape.shape(IconSize * HALO_SCALE) }
     Box(
-        modifier = Modifier
-            .semantics { contentDescription = description }
-            .pressable(pressedScale = 0.94f, onClick = onClick)
-            .width(max(SearchPillWidth, DotPitch * (pageCount + 1)))
-            .height(IndicatorHeight)
-            .glass(
-                shape = { IndicatorShape },
-                role = GlassRole.Thin,
-                // Nothing but wallpaper ever passes behind it.
-                source = GlassSource.Wallpaper,
-                castShadow = false,
-                layerBlock = { alpha = 1f - recede() },
-            )
-            .drawBehind {
-                val ink = if (glass.prefersLightContent(GlassRole.Thin)) Color.White else DotDark
-                val shown = dots.value.coerceIn(0f, 1f)
-                if (shown > 0.01f) {
-                    val pitch = DotPitch.toPx()
-                    val first = (size.width - pitch * (pageCount - 1)) / 2f
-                    repeat(pageCount) { index ->
-                        val closeness = 1f - abs(index - position.value).coerceAtMost(1f)
-                        drawCircle(
-                            color = ink.copy(alpha = lerp(0.35f, 1f, closeness) * shown),
-                            radius = lerp(2.6f, 3.4f, closeness).dp.toPx(),
-                            center = Offset(first + pitch * index, size.height / 2f),
-                        )
-                    }
-                }
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        Row(
-            modifier = Modifier.graphicsLayer { alpha = 1f - dots.value.coerceIn(0f, 1f) },
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-        ) {
-            val ink = if (glass.prefersLightContent(GlassRole.Thin)) Color.White else DotDark
-            MagnifierGlyph(color = ink, modifier = Modifier.size(11.dp))
-            BasicText(text = label, style = LucentType.caption.copy(color = ink, fontWeight = FontWeight.Medium))
-        }
-    }
-}
-
-private val DotDark = Color(0xFF101014)
-
-@Composable
-private fun Dock(apps: List<AppEntry>, recede: () -> Float, onLaunch: (AppEntry, Rect?) -> Unit) {
-    Row(
-        Modifier
-            .padding(horizontal = 12.dp)
-            .fillMaxWidth()
-            .height(DockHeight)
-            .glass(
-                shape = { DockShape },
-                // The dock bows out while a folder or search has the stage.
-                layerBlock = {
-                    val p = recede()
-                    val scale = lerp(1f, 0.94f, p)
-                    alpha = 1f - p
-                    scaleX = scale
-                    scaleY = scale
-                },
-            )
-            .padding(horizontal = 14.dp),
-        horizontalArrangement = Arrangement.SpaceEvenly,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        apps.forEach { app -> key(app.key) { LaunchableIcon(app, onLaunch) } }
-    }
+        Modifier.fillMaxSize().drawBehind {
+            val p = progress.value.coerceIn(0f, 1.2f)
+            if (p < 0.01f) return@drawBehind
+            val side = IconSize.toPx() * lerp(1f, HALO_SCALE, p)
+            val at = center()
+            val outline = shape.createOutline(Size(side, side), layoutDirection, this)
+            translate(at.x - side / 2f, at.y - side / 2f) {
+                drawOutline(outline, Color.White.copy(alpha = (0.34f * p).coerceIn(0f, 1f)))
+            }
+        },
+    )
 }
