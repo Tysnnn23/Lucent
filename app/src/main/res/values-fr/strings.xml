@@ -21,6 +21,11 @@
     <string name="wallpaper_aurora">Aurore</string>
     <string name="wallpaper_dune">Dune</string>
     <string name="wallpaper_abyss">Abysse</string>
+    <string name="wallpaper_prism">Prisme</string>
+    <string name="wallpaper_lagoon">Lagon</string>
+    <string name="wallpaper_ember">Braise</string>
+    <string name="wallpaper_petal">Pétale</string>
+    <string name="wallpaper_silk">Soie</string>
     <string name="wallpaper_photo">Choisir une photo</string>
 
     <string name="stress_test">Test de charge</string>

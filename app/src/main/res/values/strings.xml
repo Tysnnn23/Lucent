@@ -23,6 +23,11 @@
     <string name="wallpaper_aurora">Aurora</string>
     <string name="wallpaper_dune">Dune</string>
     <string name="wallpaper_abyss">Abyss</string>
+    <string name="wallpaper_prism">Prism</string>
+    <string name="wallpaper_lagoon">Lagoon</string>
+    <string name="wallpaper_ember">Ember</string>
+    <string name="wallpaper_petal">Petal</string>
+    <string name="wallpaper_silk">Silk</string>
     <string name="wallpaper_photo">Choose a photo</string>
 
     <string name="stress_test">Stress test</string>
