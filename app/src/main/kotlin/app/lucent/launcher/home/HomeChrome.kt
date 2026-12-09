@@ -89,8 +89,14 @@ internal fun FrameMeter(report: FrameReport, modifier: Modifier = Modifier) {
     } else {
         stringResource(R.string.meter_idle, report.refreshRate, tier)
     }
+    // How long coming home took, once it has happened: the figure to judge "instant" by.
+    val back = if (report.returnMillis > 0f) {
+        stringResource(R.string.meter_return, report.returnMillis.roundToInt())
+    } else {
+        ""
+    }
     BasicText(
-        text = text,
+        text = text + back,
         style = LucentType.meter.copy(color = Color.White),
         modifier = modifier
             .background(Color.Black.copy(alpha = 0.5f), CircleShape)

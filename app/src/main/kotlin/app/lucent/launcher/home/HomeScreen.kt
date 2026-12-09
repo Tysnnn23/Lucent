@@ -45,10 +45,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.isSpecified
-import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.GraphicsLayerScope
-import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.translate
@@ -81,6 +79,7 @@ import app.lucent.launcher.ui.LocalLucentColors
 import app.lucent.launcher.wallpaper.WallpaperLayer
 import com.kyant.backdrop.backdrops.layerBackdrop
 import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
@@ -103,9 +102,8 @@ private val IndicatorGap = 8.dp
 /** Finger travel that fully opens search when the home screen is pulled down. */
 private val SearchPullDistance = 180.dp
 
-/** How far the page behind an open folder is dimmed and defocused (live tiers). */
-private const val RECEDED_ALPHA = 0.45f
-private val RecededBlur = 14.dp
+/** How far the pages step back behind an open folder, search or a menu. */
+private const val RECEDED_SCALE = 0.94f
 
 // Opening an app: a card grows out of the icon (see LaunchCard) while the home screen dives
 // towards it; coming back, the home screen surfaces again on the same spring.
@@ -113,6 +111,9 @@ private const val DIVE_SCALE = 1.18f
 private const val DIVE_WALLPAPER_SCALE = 1.06f
 private const val ARRIVAL_DIVE = 0.5f
 private const val LAUNCH_GRACE_MILLIS = 1200L
+
+/** Share of the screen's diagonal the return wave crosses before the last icon lands. */
+private const val WAVE_REACH = 0.8f
 
 private const val STRESS_TIME_SCALE = 8f
 private const val METER_REFRESH_MILLIS = 500L
@@ -179,6 +180,10 @@ fun HomeScreen(
     val edit = rememberSpringValue(0f)
     val stressOffset = rememberSpringValue(0f)
     var cardLaunch by remember { mutableStateOf<CardLaunch?>(null) }
+    // Coming back: the icons land in a wave that starts where the app was opened from.
+    val arrival = rememberSpringValue(0f)
+    var waveOrigin by remember { mutableStateOf(Offset.Unspecified) }
+    var wasStopped by remember { mutableStateOf(false) }
     var menuTarget by remember { mutableStateOf<MenuTarget?>(null) }
     var divePivot by remember { mutableStateOf(Offset.Unspecified) }
     var launches by remember { mutableIntStateOf(0) }
@@ -222,6 +227,19 @@ fun HomeScreen(
     val visuals = remember {
         EditVisuals(strength = { edit.value }, time = { editTime.floatValue }, airborne = { session.dragged?.key })
     }
+    val wave = remember {
+        ReturnWave(
+            progress = { arrival.value },
+            origin = {
+                val root = glass.rootSize
+                waveOrigin.takeIf { it.isSpecified } ?: Offset(root.width / 2f, root.height / 2f)
+            },
+            reach = {
+                val root = glass.rootSize
+                hypot(root.width.toFloat(), root.height.toFloat()) * WAVE_REACH
+            },
+        )
+    }
     // While an icon is in the air the screen shows the layout with room made for it.
     val shown = session.preview ?: layout
     val liveFolder = openFolderKey?.let { key -> (layout.dock + layout.items).firstOrNull { it.key == key } }
@@ -260,32 +278,33 @@ fun HomeScreen(
     }
     // The opening is played here, by the home screen, on its own spring: a card in the icon's
     // colour grows out of the icon and the app fades in over it.
-    val playOpening: (AppEntry, Rect?) -> Unit = { app, bounds ->
-        cardLaunch = CardLaunch(bounds, viewModel.repository.cachedIcon(app, iconPx))
+    val playOpening: (AppEntry, Rect?, Boolean) -> Unit = { app, bounds, inFolder ->
+        cardLaunch = CardLaunch(bounds, viewModel.repository.cachedIcon(app, iconPx), app.key, inFolder)
         divePivot = bounds?.center ?: Offset.Unspecified
         card.snapTo(0f)
         card.animateTo(1f, LucentSprings.launch())
         dive.animateTo(1f, LucentSprings.launch())
         launches++
     }
-    val launch: (AppEntry, Rect?) -> Unit = { app, bounds ->
-        if (viewModel.launch(app, view, bounds?.toAndroidRect())) playOpening(app, bounds)
+    val launchFrom: (AppEntry, Rect?, Boolean) -> Unit = { app, bounds, inFolder ->
+        if (viewModel.launch(app, view, bounds?.toAndroidRect())) playOpening(app, bounds, inFolder)
     }
+    val launch: (AppEntry, Rect?) -> Unit = { app, bounds -> launchFrom(app, bounds, false) }
 
     // The screen settles into place when it first appears and every time it comes back.
-    LaunchedEffect(Unit) { dive.animateTo(0f, LucentSprings.soft()) }
-    LaunchedEffect(resumes) {
-        resumes.collect {
-            card.snapTo(0f)
-            dive.animateTo(0f)
-        }
+    LaunchedEffect(Unit) {
+        dive.animateTo(0f, LucentSprings.soft())
+        arrival.animateTo(1f, LucentSprings.soft())
     }
-    // Once the app covers the screen the card has done its job; it must not be there for a
-    // frame when the home screen is shown again.
+    // Once the app covers the screen the card has done its job. The screen is then left as its
+    // return must find it, icons not yet landed, so that the very first frame shown on the
+    // way back is already the start of the return and never a finished home screen.
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
         card.snapTo(0f)
         search.snapTo(0f)
         menu.snapTo(0f)
+        arrival.snapTo(0f)
+        wasStopped = true
     }
     // A launch that never takes the screen (refused, or a dialog-sized window) must not leave
     // the card up: it shrinks back into its icon.
@@ -481,6 +500,48 @@ fun HomeScreen(
                     return if (index >= 0) grid.iconCenter(index) else null
                 }
 
+                // Where the app that was opened lives now: in the folder it was opened from if
+                // that is still open, else its icon, or the folder holding it, on this screen.
+                val homeOf by rememberUpdatedState { opened: CardLaunch ->
+                    if (opened.inFolder && folder.target > 0f) {
+                        opened.bounds
+                    } else {
+                        (layout.dock + layout.items)
+                            .firstOrNull { item -> item.apps().any { it.key == opened.key } }
+                            ?.let { centerOf(layout, it.key) }
+                            ?.let { Rect(it, iconPx / 2f) }
+                    }
+                }
+                LaunchedEffect(resumes) {
+                    resumes.collect {
+                        if (!wasStopped) {
+                            // Only a dialog was in front: nothing went away, nothing returns.
+                            card.snapTo(0f)
+                            dive.animateTo(0f)
+                            arrival.animateTo(1f)
+                            return@collect
+                        }
+                        wasStopped = false
+                        val opened = cardLaunch
+                        val home = opened?.let { homeOf(it) }
+                        cardLaunch = null
+                        waveOrigin = home?.center ?: Offset.Unspecified
+                        arrival.snapTo(0f)
+                        arrival.animateTo(1f)
+                        if (opened != null && home != null) {
+                            // The system animates the app's window away; underneath, the card
+                            // it grew from folds back into its icon.
+                            cardLaunch = CardLaunch(home, opened.icon, opened.key, opened.inFolder)
+                            divePivot = home.center
+                            card.snapTo(1f)
+                            card.animateTo(0f, LucentSprings.launch())
+                        } else {
+                            card.snapTo(0f)
+                        }
+                        dive.animateTo(0f)
+                    }
+                }
+
                 // While an icon is held, what it is over is read once per frame: dwell times
                 // then run even when the finger is perfectly still.
                 LaunchedEffect(session.held, geometry) {
@@ -609,24 +670,16 @@ fun HomeScreen(
                                 .layerBackdrop(glass.wallpaperBackdrop),
                         )
                         MergeHalo(progress = halo, center = { haloCenter })
-                        Box(
-                            Modifier.fillMaxSize().graphicsLayer {
+                        Receding(
+                            amount = recede,
+                            blur = { !glass.useStaticBackdrop },
+                            transform = {
                                 // An open folder, search or a menu takes the stage: the pages
-                                // recede, dim and go out of focus. The static tier never blurs
-                                // live content, so there they fade out instead.
-                                val p = recede()
-                                val live = !glass.useStaticBackdrop
-                                val receded = lerp(1f, 0.94f, p)
+                                // step back while they dim and go out of focus.
+                                val receded = lerp(1f, RECEDED_SCALE, recede())
                                 translationY = stressOffset.value
                                 scaleX = receded
                                 scaleY = receded
-                                alpha = lerp(1f, if (live) RECEDED_ALPHA else 0f, p)
-                                renderEffect = if (live && p > 0.001f) {
-                                    val radius = RecededBlur.toPx() * p
-                                    BlurEffect(radius, radius, TileMode.Decal)
-                                } else {
-                                    null
-                                }
                                 diveLayer()
                             },
                         ) {
@@ -667,6 +720,7 @@ fun HomeScreen(
                                     grid = grid,
                                     editing = session.editing,
                                     visuals = visuals,
+                                    wave = wave,
                                     hiddenFolder = { if (folderVisible) openFolderKey else null },
                                     onLaunch = launch,
                                     onFolderClick = openFolderAt,
@@ -717,6 +771,7 @@ fun HomeScreen(
                                 geometry = geometry.dock,
                                 editing = session.editing,
                                 visuals = visuals,
+                                wave = wave,
                                 recede = recede,
                                 hiddenFolder = { if (folderVisible) openFolderKey else null },
                                 onLaunch = launch,
@@ -735,7 +790,7 @@ fun HomeScreen(
                             launchEnabled = !session.editing,
                             onRename = { viewModel.renameFolder(shownFolder.id, it) },
                             onDismiss = closeFolder,
-                            onLaunch = launch,
+                            onLaunch = { app, bounds -> launchFrom(app, bounds, true) },
                         )
                     }
 
@@ -751,7 +806,7 @@ fun HomeScreen(
                                 closeMenu()
                                 val bounds = menuFor.bounds
                                 if (viewModel.repository.launchShortcut(shortcut, view, bounds.toAndroidRect())) {
-                                    playOpening(menuFor.app, bounds)
+                                    playOpening(menuFor.app, bounds, false)
                                 }
                             },
                             onEditHome = {

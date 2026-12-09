@@ -164,6 +164,7 @@ internal fun HomePage(
     grid: GridGeometry,
     editing: Boolean,
     visuals: EditVisuals,
+    wave: ReturnWave,
     hiddenFolder: () -> String?,
     onLaunch: (AppEntry, Rect?) -> Unit,
     onFolderClick: (HomeItem.Folder, Rect) -> Unit,
@@ -187,6 +188,7 @@ internal fun HomePage(
                             translationY = at.y
                             alpha = if (visuals.airborne() == item.key) 0f else 1f
                             jiggle(visuals, seed = index)
+                            arrive(wave, grid.iconCenter(index))
                         }
                         .padding(top = iconTop),
                     horizontalAlignment = Alignment.CenterHorizontally,

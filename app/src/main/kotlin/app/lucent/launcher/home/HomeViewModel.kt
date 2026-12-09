@@ -121,6 +121,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                 history.clear()
                 publishHistory()
             }
+            // Coming home asks for this every time; when nothing changed, nothing is rebuilt.
+            if (arrangement.value == layout) return@launch
             arrangement.value = layout
             searchIndex.value = AppSearch(layout.apps)
         }

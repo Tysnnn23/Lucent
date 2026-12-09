@@ -62,6 +62,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         frameMonitor.start()
+        frameMonitor.markReturn()
         // Apps may have been installed or removed while we were in the background.
         viewModel.refreshApps()
     }

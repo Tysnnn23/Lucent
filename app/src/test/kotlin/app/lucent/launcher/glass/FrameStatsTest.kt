@@ -63,4 +63,11 @@ class FrameStatsTest {
         assertEquals(0f, stats.p95Millis(), 0f)
         assertEquals(0f, stats.jankRatio(), 0f)
     }
+
+    @Test
+    fun `coming back is timed from the request to the first frame shown`() {
+        // Asked at 1 s; the first frame was due at 1.020 s and took 14 ms to produce.
+        assertEquals(34f, returnDelayMillis(1_000_000_000, 1_020_000_000, 14_000_000), 1e-3f)
+        assertEquals("never negative", 0f, returnDelayMillis(2_000_000_000, 1_000_000_000, 0), 0f)
+    }
 }

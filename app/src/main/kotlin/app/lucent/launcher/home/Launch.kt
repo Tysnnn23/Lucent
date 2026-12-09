@@ -25,8 +25,15 @@ import app.lucent.launcher.motion.SpringValue
 import com.kyant.shapes.RoundedRectangle
 import kotlin.math.roundToInt
 
-/** What an opening app grows out of: where its icon is and what it looks like. */
-internal class CardLaunch(val bounds: Rect?, val icon: RenderedIcon?)
+/**
+ * What an opening app grows out of, and folds back into on the way home: where its icon is
+ * and what it looks like.
+ *
+ * @property key the app, so that its icon can be found again when the screen comes back.
+ * @property inFolder the icon was inside an open folder, which [bounds] only stays true for
+ *   while that folder is open.
+ */
+internal class CardLaunch(val bounds: Rect?, val icon: RenderedIcon?, val key: String, val inFolder: Boolean)
 
 private val NeutralCard = Color(0xFF1C1C1E)
 

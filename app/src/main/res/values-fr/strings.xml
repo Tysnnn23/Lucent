@@ -27,6 +27,7 @@
     <string name="show_frame_meter">Afficher les fps</string>
     <string name="meter_active">%1$d fps · p95 %2$s ms · %3$d %% en retard · %4$s</string>
     <string name="meter_idle">Au repos · %1$d Hz · %2$s</string>
+    <string name="meter_return">\u0020· retour en %1$d ms</string>
 
     <string name="folder_default_name">Dossier</string>
 

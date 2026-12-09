@@ -11,6 +11,7 @@ import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.PixelCopy
+import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import app.lucent.launcher.data.LayoutStore
@@ -238,6 +239,43 @@ class LaunchSmokeTest {
                 tap(activity, 30f * density, 800f * density)
                 pump(1500)
                 capture(activity, "folder-closed")
+            }
+        }
+    }
+
+    @Test
+    fun `coming home folds the card into the icon and lands the icons in a wave`() {
+        seedSettings(Wallpaper.Procedural(ShaderWallpaper.Aurora))
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            var home: Bitmap? = null
+            scenario.onActivity { activity ->
+                deliverFramesOnTheClock()
+                val density = activity.resources.displayMetrics.density
+                pump()
+                home = capture(activity, "return-home")
+                FakeLucentApp.launched.clear()
+                // The second icon of the second row opens its app.
+                tap(activity, 156f * density, 152f * density)
+                pump(100)
+                assertTrue("the tap must open an app", FakeLucentApp.launched.isNotEmpty())
+            }
+            // The app takes the screen, then the user comes back.
+            scenario.moveToState(Lifecycle.State.CREATED)
+            scenario.moveToState(Lifecycle.State.RESUMED)
+            scenario.onActivity { activity ->
+                val height = activity.window.decorView.height
+                val settled = home!!
+                pump(48)
+                val folding = capture(activity, "return-folding")
+                assertTrue(
+                    "the return must start from the card, not from a finished screen",
+                    difference(settled, folding, 0, height) > 0.3f,
+                )
+                pump(160)
+                capture(activity, "return-wave")
+                pump(3000)
+                val back = capture(activity, "return-settled")
+                assertTrue("the home screen must settle as it was", difference(settled, back, 0, height) < 0.01f)
             }
         }
     }

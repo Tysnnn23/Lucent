@@ -260,6 +260,7 @@ internal fun Dock(
     geometry: DockGeometry,
     editing: Boolean,
     visuals: EditVisuals,
+    wave: ReturnWave,
     recede: () -> Float,
     hiddenFolder: () -> String?,
     onLaunch: (AppEntry, Rect?) -> Unit,
@@ -305,6 +306,7 @@ internal fun Dock(
                             translationY = at.y
                             alpha = if (visuals.airborne() == item.key) 0f else 1f
                             jiggle(visuals, seed = index + 3)
+                            arrive(wave, center)
                         },
                 ) {
                     ItemIcon(item, editing, hiddenFolder, onLaunch, onFolderClick)

@@ -29,7 +29,23 @@ class FrameMonitor(private val window: Window) {
     private var handler: Handler? = null
     private var lastPublishNanos = 0L
 
+    /** When the screen was last asked to come back, until its first frame has been seen. */
+    @Volatile
+    private var returnStartNanos = 0L
+
+    @Volatile
+    private var returnMillis = 0f
+
     private val listener = Window.OnFrameMetricsAvailableListener { _, metrics, _ ->
+        val returnStart = returnStartNanos
+        if (returnStart != 0L) {
+            returnStartNanos = 0L
+            returnMillis = returnDelayMillis(
+                startNanos = returnStart,
+                intendedVsyncNanos = metrics.getMetric(FrameMetrics.INTENDED_VSYNC_TIMESTAMP),
+                totalNanos = metrics.getMetric(FrameMetrics.TOTAL_DURATION),
+            )
+        }
         if (metrics.getMetric(FrameMetrics.FIRST_DRAW_FRAME) == 1L) return@OnFrameMetricsAvailableListener
         val total = metrics.getMetric(FrameMetrics.TOTAL_DURATION)
         val deadline = metrics.getMetric(FrameMetrics.DEADLINE)
@@ -54,6 +70,11 @@ class FrameMonitor(private val window: Window) {
         window.addOnFrameMetricsAvailableListener(listener, newHandler)
     }
 
+    /** The screen is being brought back: the next frame tells how long that took. */
+    fun markReturn() {
+        returnStartNanos = System.nanoTime()
+    }
+
     fun stop() {
         val current = thread ?: return
         runCatching { window.removeOnFrameMetricsAvailableListener(listener) }
@@ -75,6 +96,7 @@ class FrameMonitor(private val window: Window) {
             jankRatio = stats.jankRatio(),
             refreshRate = window.decorView.display?.refreshRate?.toInt() ?: 0,
             quality = quality,
+            returnMillis = returnMillis,
         )
     }
 

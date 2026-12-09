@@ -10,7 +10,19 @@ data class FrameReport(
     val jankRatio: Float = 0f,
     val refreshRate: Int = 0,
     val quality: GlassQuality = GlassQuality.Full,
+    /**
+     * How long the home screen last took to be back on screen, from the moment the system
+     * asked for it to its first frame being shown; 0 until it has come back once.
+     */
+    val returnMillis: Float = 0f,
 )
+
+/**
+ * Time from the system bringing the screen back at [startNanos] to the frame scheduled for
+ * [intendedVsyncNanos], which took [totalNanos] to produce, being shown.
+ */
+fun returnDelayMillis(startNanos: Long, intendedVsyncNanos: Long, totalNanos: Long): Float =
+    ((intendedVsyncNanos + totalNanos - startNanos) / 1_000_000f).coerceAtLeast(0f)
 
 /**
  * Rolling frame statistics. Not thread safe: call from the frame-metrics thread only.
