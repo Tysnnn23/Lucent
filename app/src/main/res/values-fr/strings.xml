@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="glass_title">Verre</string>
+    <string name="glass_transparency">Transparence du verre</string>
+    <string name="glass_clear">Clair</string>
+    <string name="glass_tinted">Teinté</string>
+    <string name="glass_reduce_transparency">Réduire la transparence</string>
+    <string name="glass_settings">Réglages du verre</string>
+
+    <string name="quality_title">Qualité</string>
+    <string name="quality_auto">Auto</string>
+    <string name="quality_full">Complet</string>
+    <string name="quality_no_refraction">Allégé</string>
+    <string name="quality_static">Statique</string>
+    <string name="quality_full_description">Flou en direct, réfraction des bords et reflet spéculaire</string>
+    <string name="quality_no_refraction_description">Flou en direct sans réfraction</string>
+    <string name="quality_static_description">Flou du fond d\'écran calculé une seule fois</string>
+    <string name="quality_active">Actif : %1$s</string>
+
+    <string name="wallpaper_title">Fond d\'écran</string>
+    <string name="wallpaper_aurora">Aurore</string>
+    <string name="wallpaper_dune">Dune</string>
+    <string name="wallpaper_abyss">Abysse</string>
+    <string name="wallpaper_photo">Choisir une photo</string>
+
+    <string name="stress_test">Test de charge</string>
+    <string name="show_frame_meter">Afficher les fps</string>
+    <string name="meter_active">%1$d fps · p95 %2$s ms · %3$d %% en retard · %4$s</string>
+    <string name="meter_idle">Au repos · %1$d Hz · %2$s</string>
+
+    <string name="folder_default_name">Dossier</string>
+</resources>

@@ -1,0 +1,261 @@
+package app.lucent.launcher.glass
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.GraphicsLayerScope
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.backdrops.LayerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import com.kyant.backdrop.drawBackdrop
+import com.kyant.backdrop.effects.blur
+import com.kyant.backdrop.effects.colorControls
+import com.kyant.backdrop.effects.lens
+import com.kyant.backdrop.highlight.Highlight
+import com.kyant.backdrop.highlight.HighlightStyle
+import com.kyant.backdrop.shadow.Shadow
+import com.kyant.shapes.RoundedRectangularShape
+
+/** What a glass surface looks through. */
+enum class GlassSource {
+    /** Wallpaper plus everything on the home screen: for surfaces floating above the grid. */
+    Content,
+
+    /** Wallpaper only: for glass that lives inside the grid itself (it cannot sample itself). */
+    Wallpaper,
+}
+
+/**
+ * Shared state of the glass system for one screen: the two live backdrops, the current
+ * settings and tier, and the pre-blurred wallpaper used by the static tier.
+ */
+@Stable
+class GlassEnvironment internal constructor(
+    val contentBackdrop: LayerBackdrop,
+    val wallpaperBackdrop: LayerBackdrop,
+    settings: GlassSettings,
+    quality: GlassQuality,
+    dark: Boolean,
+) {
+    var settings by mutableStateOf(settings)
+    var quality by mutableStateOf(quality)
+    var dark by mutableStateOf(dark)
+
+    /** Size of the area the wallpaper fills, in pixels. */
+    var rootSize by mutableStateOf(IntSize.Zero)
+
+    /** Low-resolution blurred wallpaper; null until the first snapshot is ready. */
+    var staticImage by mutableStateOf<ImageBitmap?>(null)
+
+    /** Average brightness of the wallpaper, 0..1; a mid value until it has been measured. */
+    var wallpaperLuminance by mutableStateOf(0.5f)
+
+    /**
+     * Whether glyphs on a surface of this [role] should be light. Follows what is actually
+     * behind the glass rather than the system theme, so a dark wallpaper never ends up under
+     * dark glyphs.
+     */
+    fun prefersLightContent(role: GlassRole): Boolean =
+        Luminance.prefersLightContent(Luminance.ofSurface(wallpaperLuminance, spec(role)))
+
+    /** True when surfaces should draw [staticImage] instead of sampling live content. */
+    val useStaticBackdrop by derivedStateOf {
+        (settings.reduceTransparency || quality == GlassQuality.Static) && staticImage != null
+    }
+
+    /** The static tier and the reduced-transparency mode skip the shaded rim from frame one. */
+    val shadedRim by derivedStateOf { !settings.reduceTransparency && quality != GlassQuality.Static }
+
+    private val specs = GlassRole.entries.map { role ->
+        derivedStateOf {
+            // Until the static image exists the cheapest live tier stands in for it.
+            val effective = if (quality == GlassQuality.Static && staticImage == null) {
+                GlassQuality.NoRefraction
+            } else {
+                quality
+            }
+            glassSpec(settings, effective, dark, role)
+        }
+    }
+
+    fun spec(role: GlassRole): GlassSpec = specs[role.ordinal].value
+
+    internal val staticBackdrop: Backdrop = StaticBackdrop(this)
+}
+
+/** Draws the pre-blurred wallpaper, aligned with the real one, for the static tier. */
+private class StaticBackdrop(private val environment: GlassEnvironment) : Backdrop {
+    override val isCoordinatesDependent: Boolean = true
+
+    override fun DrawScope.drawBackdrop(
+        density: Density,
+        coordinates: LayoutCoordinates?,
+        layerBlock: (GraphicsLayerScope.() -> Unit)?,
+    ) {
+        val image = environment.staticImage ?: return
+        val root = environment.rootSize
+        if (coordinates == null || !coordinates.isAttached || root == IntSize.Zero) return
+        val position = coordinates.positionInRoot()
+        translate(-position.x, -position.y) {
+            drawImage(image = image, dstSize = root, filterQuality = FilterQuality.Medium)
+        }
+    }
+}
+
+val LocalGlass = staticCompositionLocalOf<GlassEnvironment> {
+    error("No GlassEnvironment provided; wrap the screen in ProvideGlass")
+}
+
+/**
+ * The arguments are the state of the very first frame; later changes are pushed by assigning
+ * the environment's properties. Starting from real values (not defaults) avoids a visible
+ * "pop" of the glass on cold start.
+ */
+@Composable
+fun rememberGlassEnvironment(settings: GlassSettings, quality: GlassQuality, dark: Boolean): GlassEnvironment {
+    val content = rememberLayerBackdrop()
+    val wallpaper = rememberLayerBackdrop()
+    return remember(content, wallpaper) { GlassEnvironment(content, wallpaper, settings, quality, dark) }
+}
+
+@Composable
+fun ProvideGlass(environment: GlassEnvironment, content: @Composable () -> Unit) {
+    CompositionLocalProvider(LocalGlass provides environment, content = content)
+}
+
+/** Caches the last highlight/shadow objects so steady-state frames allocate nothing. */
+private class GlassDecor {
+    private var highlightAlpha = Float.NaN
+    private var highlightShaded = true
+    private var highlight: Highlight? = null
+    private var shadowAlpha = Float.NaN
+    private var shadow: Shadow? = null
+
+    /**
+     * @param shaded the directional rim costs a small shader per surface; the static tier,
+     *   whose whole point is to do as little as possible, uses a plain rim instead.
+     */
+    fun highlight(alpha: Float, shaded: Boolean): Highlight {
+        val cached = highlight
+        if (cached != null && alpha == highlightAlpha && shaded == highlightShaded) return cached
+        highlightAlpha = alpha
+        highlightShaded = shaded
+        return Highlight(
+            width = 0.8f.dp,
+            blurRadius = 0.5f.dp,
+            alpha = alpha,
+            style = if (shaded) RimLight else PlainRim,
+        ).also { highlight = it }
+    }
+
+    fun shadow(alpha: Float): Shadow {
+        val cached = shadow
+        if (cached != null && alpha == shadowAlpha) return cached
+        shadowAlpha = alpha
+        return Shadow(radius = 26f.dp, color = Color.Black.copy(alpha = alpha)).also { shadow = it }
+    }
+
+    private companion object {
+        // Light from the top-left, tight falloff: reads as a specular rim rather than a border.
+        val RimLight = HighlightStyle.Default(
+            color = Color.White.copy(alpha = 0.55f),
+            angle = 45f,
+            falloff = 1.6f,
+        )
+
+        val PlainRim = HighlightStyle.Plain(color = Color.White.copy(alpha = 0.3f))
+    }
+}
+
+private val SheenBrush = Brush.verticalGradient(
+    0f to Color.White.copy(alpha = 0.09f),
+    0.45f to Color.Transparent,
+    1f to Color.White.copy(alpha = 0.03f),
+)
+
+/**
+ * Turns the element into a piece of Lucent glass.
+ *
+ * All optics are read inside draw-phase lambdas, so dragging the transparency slider or
+ * animating [shape] never recomposes the surface; it only re-records its layer.
+ *
+ * @param shape evaluated at draw time, so it may read animated state.
+ * @param layerBlock transform applied to the whole surface; the backdrop is counter-transformed
+ *   so what is seen through the glass stays put while the glass moves or scales.
+ */
+@Composable
+fun Modifier.glass(
+    shape: () -> Shape,
+    role: GlassRole = GlassRole.Regular,
+    source: GlassSource = GlassSource.Content,
+    castShadow: Boolean = true,
+    layerBlock: (GraphicsLayerScope.() -> Unit)? = null,
+): Modifier {
+    val environment = LocalGlass.current
+    val decor = remember { GlassDecor() }
+    val backdrop = when {
+        environment.useStaticBackdrop -> environment.staticBackdrop
+        source == GlassSource.Content -> environment.contentBackdrop
+        else -> environment.wallpaperBackdrop
+    }
+    return drawBackdrop(
+        backdrop = backdrop,
+        shape = shape,
+        effects = {
+            val spec = environment.spec(role)
+            if (!spec.static) {
+                colorControls(brightness = spec.brightness, saturation = spec.saturation)
+                blur(spec.blurRadiusDp.dp.toPx())
+                if (spec.refractionHeightDp > 0f) {
+                    // The bevel may not be deeper than the tightest corner, or it tears there.
+                    val bevel = minOf(spec.refractionHeightDp.dp.toPx(), minCornerRadius())
+                    lens(
+                        refractionHeight = bevel,
+                        refractionAmount = spec.refractionAmountDp.dp.toPx(),
+                        depthEffect = true,
+                    )
+                }
+            }
+        },
+        highlight = {
+            decor.highlight(environment.spec(role).highlightAlpha, shaded = environment.shadedRim)
+        },
+        shadow = if (castShadow) {
+            { decor.shadow(environment.spec(role).shadowAlpha) }
+        } else {
+            null
+        },
+        layerBlock = layerBlock,
+        onDrawSurface = {
+            val spec = environment.spec(role)
+            val l = spec.tintLuminance
+            drawRect(Color(red = l, green = l, blue = l, alpha = spec.tintAlpha.coerceIn(0f, 1f)))
+            drawRect(SheenBrush)
+        },
+    )
+}
+
+private fun com.kyant.backdrop.BackdropEffectScope.minCornerRadius(): Float {
+    val rounded = shape as? RoundedRectangularShape ?: return size.minDimension / 2f
+    val corners = rounded.corners(size, layoutDirection, this)
+    return minOf(corners.topLeft, corners.topRight, corners.bottomRight, corners.bottomLeft)
+}

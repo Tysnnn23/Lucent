@@ -1,0 +1,54 @@
+package app.lucent.launcher
+
+import android.content.ComponentName
+import android.graphics.Rect
+import android.graphics.drawable.AdaptiveIconDrawable
+import android.graphics.drawable.ColorDrawable
+import android.os.Process
+import android.view.View
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.unit.Density
+import app.lucent.launcher.apps.AppEntry
+import app.lucent.launcher.apps.AppSource
+import app.lucent.launcher.icons.IconRenderer
+
+/** Application used by JVM tests: forty made-up apps with flat coloured adaptive icons. */
+class FakeLucentApp : LucentApp() {
+    override fun createAppSource(): AppSource = object : AppSource {
+        private val names = listOf(
+            "Agenda", "Appareil photo", "Banque", "Calculatrice", "Cartes", "Contacts", "Courriel", "Fichiers",
+            "Galerie", "Horloge", "Lecteur", "Messages", "Météo", "Musique", "Navigateur", "Notes",
+            "Podcasts", "Rappels", "Réglages", "Santé", "Téléphone", "Traduction", "Vidéos", "Voyages",
+        )
+
+        override suspend fun loadApps(): List<AppEntry> = (0 until APP_COUNT).map { index ->
+            val name = names[index % names.size] + if (index >= names.size) " ${index / names.size + 1}" else ""
+            AppEntry(ComponentName("fake.app$index", "fake.app$index.Main"), Process.myUserHandle(), name)
+        }
+
+        override suspend fun icon(app: AppEntry, sizePx: Int, density: Density): ImageBitmap {
+            val hue = (app.packageName.hashCode().mod(360)).toFloat()
+            val color = android.graphics.Color.HSVToColor(floatArrayOf(hue, 0.62f, 0.92f))
+            val drawable = AdaptiveIconDrawable(ColorDrawable(color), ColorDrawable(0x33FFFFFF))
+            return IconRenderer.render(drawable, sizePx, density).asImageBitmap()
+        }
+
+        override fun launch(app: AppEntry, view: View, sourceBounds: Rect?): Boolean {
+            launched += app
+            return true
+        }
+
+        override fun defaultDock(apps: List<AppEntry>, slots: Int): List<AppEntry> = apps.take(slots)
+    }
+
+    companion object {
+        private const val APP_COUNT = 40
+
+        /**
+         * Static on purpose: androidx caches its view-model factory per process, so a second
+         * test in the same JVM may be served by the first test's application instance.
+         */
+        val launched = mutableListOf<AppEntry>()
+    }
+}

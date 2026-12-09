@@ -1,0 +1,61 @@
+package app.lucent.launcher.data
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import app.lucent.launcher.glass.GlassSettings
+import app.lucent.launcher.glass.QualityMode
+import app.lucent.launcher.wallpaper.Wallpaper
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+
+/** Everything the user can change, as one immutable value. */
+data class LucentSettings(
+    val glass: GlassSettings = GlassSettings(),
+    val wallpaper: Wallpaper = Wallpaper.Default,
+    val showFrameMeter: Boolean = true,
+)
+
+private val Context.settingsDataStore: DataStore<Preferences> by preferencesDataStore(name = "settings")
+
+/** Persists [LucentSettings] locally. Nothing here ever leaves the device. */
+class SettingsStore(context: Context) {
+    private val store = context.applicationContext.settingsDataStore
+
+    val settings: Flow<LucentSettings> = store.data.map { prefs ->
+        LucentSettings(
+            glass = GlassSettings(
+                transparency = (prefs[Keys.TRANSPARENCY] ?: GlassSettings.DEFAULT_TRANSPARENCY).coerceIn(0f, 1f),
+                reduceTransparency = prefs[Keys.REDUCE_TRANSPARENCY] ?: false,
+                qualityMode = prefs[Keys.QUALITY_MODE]
+                    ?.let { name -> QualityMode.entries.firstOrNull { it.name == name } }
+                    ?: QualityMode.Auto,
+            ),
+            wallpaper = Wallpaper.fromId(prefs[Keys.WALLPAPER]),
+            showFrameMeter = prefs[Keys.SHOW_FRAME_METER] ?: true,
+        )
+    }
+
+    suspend fun save(settings: LucentSettings) {
+        store.edit { prefs ->
+            prefs[Keys.TRANSPARENCY] = settings.glass.transparency
+            prefs[Keys.REDUCE_TRANSPARENCY] = settings.glass.reduceTransparency
+            prefs[Keys.QUALITY_MODE] = settings.glass.qualityMode.name
+            prefs[Keys.WALLPAPER] = settings.wallpaper.id
+            prefs[Keys.SHOW_FRAME_METER] = settings.showFrameMeter
+        }
+    }
+
+    private object Keys {
+        val TRANSPARENCY = floatPreferencesKey("glass_transparency")
+        val REDUCE_TRANSPARENCY = booleanPreferencesKey("glass_reduce_transparency")
+        val QUALITY_MODE = stringPreferencesKey("glass_quality_mode")
+        val WALLPAPER = stringPreferencesKey("wallpaper")
+        val SHOW_FRAME_METER = booleanPreferencesKey("show_frame_meter")
+    }
+}

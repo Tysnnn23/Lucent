@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Runs a pinned ktlint. The jar is fetched once from Maven Central and checked against a
+# known SHA-256, so CI and the editor hook always lint with the same binary.
+set -euo pipefail
+
+VERSION="1.8.0"
+SHA256="369ad2b789f95a011f807e1fcb690ccef80bd7cd014fd139e73ae82dcc0baeab"
+CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/lucent"
+JAR="$CACHE_DIR/ktlint-cli-$VERSION-all.jar"
+URL="https://repo.maven.apache.org/maven2/com/pinterest/ktlint/ktlint-cli/$VERSION/ktlint-cli-$VERSION-all.jar"
+
+verify() {
+    echo "$SHA256  $1" | sha256sum --check --status
+}
+
+if [ ! -f "$JAR" ] || ! verify "$JAR"; then
+    mkdir -p "$CACHE_DIR"
+    tmp="$(mktemp "$CACHE_DIR/ktlint.XXXXXX")"
+    trap 'rm -f "$tmp"' EXIT
+    curl --fail --silent --show-error --location --retry 3 --output "$tmp" "$URL"
+    if ! verify "$tmp"; then
+        echo "ktlint: checksum mismatch for $URL" >&2
+        exit 3
+    fi
+    mv "$tmp" "$JAR"
+    trap - EXIT
+fi
+
+# JAVA_TOOL_OPTIONS banners would otherwise pollute the lint report.
+exec java -Xmx512m -jar "$JAR" "$@" 2> >(grep -v '^Picked up ' >&2)

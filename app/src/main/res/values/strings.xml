@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">Lucent</string>
+
+    <string name="glass_title">Glass</string>
+    <string name="glass_transparency">Glass transparency</string>
+    <string name="glass_clear">Clear</string>
+    <string name="glass_tinted">Tinted</string>
+    <string name="glass_reduce_transparency">Reduce transparency</string>
+    <string name="glass_settings">Glass settings</string>
+
+    <string name="quality_title">Quality</string>
+    <string name="quality_auto">Auto</string>
+    <string name="quality_full">Full</string>
+    <string name="quality_no_refraction">Lite</string>
+    <string name="quality_static">Static</string>
+    <string name="quality_full_description">Live blur, edge refraction and specular rim</string>
+    <string name="quality_no_refraction_description">Live blur without refraction</string>
+    <string name="quality_static_description">Wallpaper blur computed once</string>
+    <string name="quality_active">Active: %1$s</string>
+
+    <string name="wallpaper_title">Wallpaper</string>
+    <string name="wallpaper_aurora">Aurora</string>
+    <string name="wallpaper_dune">Dune</string>
+    <string name="wallpaper_abyss">Abyss</string>
+    <string name="wallpaper_photo">Choose a photo</string>
+
+    <string name="stress_test">Stress test</string>
+    <string name="show_frame_meter">Show frame rate</string>
+    <string name="meter_active">%1$d fps · p95 %2$s ms · %3$d%% late · %4$s</string>
+    <string name="meter_idle">Idle · %1$d Hz · %2$s</string>
+
+    <string name="folder_default_name">Folder</string>
+</resources>

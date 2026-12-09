@@ -1,0 +1,15 @@
+.gradle/
+build/
+local.properties
+*.iml
+.idea/
+.kotlin/
+captures/
+*.keystore
+*.jks
+.DS_Store
+.claude/settings.local.json
+.claude/cache/
+
+# The shared debug key is intentionally versioned (see app/build.gradle.kts).
+!app/debug.keystore
