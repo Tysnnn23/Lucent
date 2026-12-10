@@ -85,6 +85,7 @@ import app.lucent.launcher.ui.LightLucentColors
 import app.lucent.launcher.ui.LocalLucentColors
 import app.lucent.launcher.wallpaper.Parallax
 import app.lucent.launcher.wallpaper.WallpaperLayer
+import app.lucent.launcher.weather.PositionStatus
 import app.lucent.launcher.widgets.WidgetProvider
 import com.kyant.backdrop.backdrops.layerBackdrop
 import kotlin.math.abs
@@ -156,6 +157,7 @@ fun HomeScreen(
     onOpenBadgeAccess: () -> Unit,
     onAddAppWidget: (WidgetProvider, Int, WidgetSize, String?) -> Unit,
     onRequestCalendar: () -> Unit,
+    onRequestPosition: () -> Unit,
     onOpenCalendar: () -> Unit,
 ) {
     // Stored settings load in a few milliseconds; until then the window stays black rather
@@ -243,12 +245,18 @@ fun HomeScreen(
     LaunchedEffect(settings.weatherPlace, hasWeatherWidget) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             while (true) {
+                // Where the phone is first, when the weather follows it; then the weather there.
+                viewModel.refreshPosition()
                 viewModel.refreshWeather()
                 delay(WEATHER_CHECK_MILLIS)
             }
         }
     }
     val agenda by viewModel.agenda.collectAsStateWithLifecycle()
+    val positionStatus by viewModel.position.collectAsStateWithLifecycle()
+    // The user asked, from the sheet, for the weather to follow the phone; the sheet stays
+    // until the phone has said where it is, so that a failure is read where it was asked.
+    var awaitingPosition by remember { mutableStateOf(false) }
     val hasCalendarWidget = layout.bands.values.any { band -> band.any { it.kind == WidgetKind.Calendar } }
     // The calendar is read on every return, and now and then while the home screen stays in
     // front: an event added in the calendar app is there when the user comes back.
@@ -371,6 +379,13 @@ fun HomeScreen(
     val closeSheet = { if (sheet.target > 0f) sheet.animateTo(0f, LucentSprings.snappy()) }
     val closePicker = { if (picker.target > 0f) picker.animateTo(0f, LucentSprings.snappy()) }
     val closePlaces = { if (places.target > 0f) places.animateTo(0f, LucentSprings.snappy()) }
+    LaunchedEffect(positionStatus) {
+        if (awaitingPosition && positionStatus == PositionStatus.Following) {
+            awaitingPosition = false
+            haptics.confirm()
+            closePlaces()
+        }
+    }
     val closeConcealer = { if (concealer.target > 0f) concealer.animateTo(0f, LucentSprings.snappy()) }
     val openPanel = { panel.animateTo(1f) }
     val startEditing = {
@@ -1217,7 +1232,14 @@ fun HomeScreen(
                         progress = places,
                         active = places.target >= 1f,
                         current = settings.weatherPlace,
+                        position = positionStatus,
                         search = viewModel::searchPlaces,
+                        onUsePosition = {
+                            haptics.tap()
+                            awaitingPosition = true
+                            // The system asks the first time; after that it is just done.
+                            if (viewModel.positionAllowed()) viewModel.followPosition() else onRequestPosition()
+                        },
                         onPick = { place ->
                             haptics.confirm()
                             viewModel.setWeatherPlace(place)

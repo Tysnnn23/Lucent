@@ -36,6 +36,11 @@
          coordinates of the town chosen, go to Open-Meteo. Nothing else is ever sent. -->
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <!-- For the weather widget alone, and only if the user picks "use my position": where the
+         phone roughly is, rounded to about a kilometre, goes to Open-Meteo in place of a town.
+         Read while the home screen is in front, never in the background. -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+
     <!-- For the calendar widget alone, and only once the user allows it from that widget: the
          titles and hours of coming events are read to be shown there. Nothing is kept or sent. -->
     <uses-permission android:name="android.permission.READ_CALENDAR" />

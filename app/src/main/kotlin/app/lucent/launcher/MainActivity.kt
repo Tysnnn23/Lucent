@@ -71,6 +71,14 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val positionRequest = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            viewModel.followPosition()
+        } else if (!shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_COARSE_LOCATION)) {
+            DeviceCare.open(this, listOf(DeviceCare.appDetails(this)))
+        }
+    }
+
     private val roleRequest = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         refreshDevice()
         // Some vendor skins close the system dialog at once without asking anything. Take the
@@ -100,6 +108,7 @@ class MainActivity : ComponentActivity() {
                 onOpenBadgeAccess = { DeviceCare.open(this, Badges.accessIntents(this)) },
                 onAddAppWidget = ::addAppWidget,
                 onRequestCalendar = { calendarRequest.launch(Manifest.permission.READ_CALENDAR) },
+                onRequestPosition = { positionRequest.launch(Manifest.permission.ACCESS_COARSE_LOCATION) },
                 onOpenCalendar = ::openCalendar,
             )
         }

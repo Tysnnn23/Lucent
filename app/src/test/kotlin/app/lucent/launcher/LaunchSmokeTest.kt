@@ -46,6 +46,7 @@ import app.lucent.launcher.icons.IconTone
 import app.lucent.launcher.notifications.Badges
 import app.lucent.launcher.wallpaper.ShaderWallpaper
 import app.lucent.launcher.wallpaper.Wallpaper
+import app.lucent.launcher.weather.PositionStatus
 import app.lucent.launcher.weather.WeatherPlace
 import app.lucent.launcher.widgets.fakeWidget
 import java.io.File
@@ -1175,6 +1176,83 @@ class LaunchSmokeTest {
         } finally {
             FakeLucentApp.calendarAllowed = false
             FakeLucentApp.calendarEvents = emptyList()
+        }
+    }
+
+    @Test
+    fun `the weather follows the phone once asked to, and a town picked by name ends that`() {
+        seedSettings(
+            Wallpaper.Procedural(ShaderWallpaper.Abyss),
+            widgets = listOf(0 to HomeWidget("weather", WidgetKind.Weather, WidgetSize.Medium)),
+        )
+        FakeLucentApp.weatherOnline = true
+        FakeLucentApp.positionAllowed = false
+        FakeLucentApp.position = WeatherPlace("Annecy", "Haute-Savoie, France", 45.9, 6.13)
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                scenario.onActivity { activity ->
+                    deliverFramesOnTheClock()
+                    val density = activity.resources.displayMetrics.density
+                    val model = ViewModelProvider(activity)[HomeViewModel::class.java]
+                    val fetches = FakeLucentApp.weatherFetches.apply { clear() }
+                    pump(1500)
+                    awaitWallpaperMeasured(activity)
+
+                    // The sheet that asks for a town also offers to follow the phone.
+                    tap(activity, 204f * density, 120f * density)
+                    pump(1500)
+                    capture(activity, "position-sheet")
+                    tap(activity, 87f * density, 104f * density)
+                    pump(600)
+                    assertEquals(
+                        listOf(Manifest.permission.ACCESS_COARSE_LOCATION),
+                        shadowOf(activity).lastRequestedPermission.requestedPermissions.toList(),
+                    )
+                    assertNull("nothing is looked up before the user says yes", model.settings.value!!.weatherPlace)
+
+                    // The user says yes: the weather is asked for where the phone is.
+                    val annecy = FakeLucentApp.position!!
+                    FakeLucentApp.positionAllowed = true
+                    model.followPosition()
+                    pump(1200)
+                    assertEquals(annecy, model.settings.value!!.weatherPlace)
+                    assertTrue(model.settings.value!!.weatherByPosition)
+                    assertEquals(PositionStatus.Following, model.position.value)
+                    assertEquals(listOf(annecy), fetches.toList())
+                    capture(activity, "position-following")
+
+                    // A walk to the next quarter changes nothing; a trip to another town does.
+                    FakeLucentApp.position = annecy.copy(latitude = 45.91, longitude = 6.14)
+                    model.refreshPosition(force = true)
+                    pump(900)
+                    assertEquals(annecy, model.settings.value!!.weatherPlace)
+                    val chambery = WeatherPlace("Chambéry", "Savoie, France", 45.57, 5.92)
+                    FakeLucentApp.position = chambery
+                    model.refreshPosition(force = true)
+                    pump(900)
+                    assertEquals(chambery, model.settings.value!!.weatherPlace)
+                    assertEquals(chambery, fetches.last())
+
+                    // When the phone cannot say where it is, that is said, and the town stays.
+                    FakeLucentApp.position = null
+                    model.refreshPosition(force = true)
+                    pump(900)
+                    assertEquals(PositionStatus.Failed, model.position.value)
+                    assertEquals(chambery, model.settings.value!!.weatherPlace)
+
+                    // A town picked by name is where the weather stays from then on.
+                    FakeLucentApp.position = annecy
+                    model.setWeatherPlace(FakeLucentApp.LYON)
+                    model.refreshPosition(force = true)
+                    pump(900)
+                    assertFalse(model.settings.value!!.weatherByPosition)
+                    assertEquals(PositionStatus.Off, model.position.value)
+                    assertEquals(FakeLucentApp.LYON, model.settings.value!!.weatherPlace)
+                }
+            }
+        } finally {
+            FakeLucentApp.positionAllowed = false
+            FakeLucentApp.position = null
         }
     }
 

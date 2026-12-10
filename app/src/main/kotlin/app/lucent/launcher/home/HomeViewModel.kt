@@ -22,7 +22,11 @@ import app.lucent.launcher.data.UsageStore
 import app.lucent.launcher.wallpaper.Wallpaper
 import app.lucent.launcher.wallpaper.WallpaperStore
 import app.lucent.launcher.weather.OpenMeteo
+import app.lucent.launcher.weather.Position
+import app.lucent.launcher.weather.PositionSource
+import app.lucent.launcher.weather.PositionStatus
 import app.lucent.launcher.weather.WeatherPlace
+import app.lucent.launcher.weather.WeatherReport
 import app.lucent.launcher.weather.WeatherSource
 import app.lucent.launcher.widgets.AppWidgets
 import java.util.Locale
@@ -105,6 +109,14 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     /** What the calendar widget knows of the user's calendar. */
     val agenda: StateFlow<AgendaState> = mutableAgenda.asStateFlow()
+
+    private val positionSource: PositionSource = (application as LucentApp).positionSource
+    private val mutablePosition = MutableStateFlow(PositionStatus.Off)
+    private var positionJob: Job? = null
+    private var locatedAt = 0L
+
+    /** Whether the weather follows the phone, and how the last look at where it is went. */
+    val position: StateFlow<PositionStatus> = mutablePosition.asStateFlow()
 
     /** What the weather widget shows. */
     val weather: StateFlow<WeatherState> = mutableWeather.asStateFlow()
@@ -245,10 +257,59 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** The town the weather is shown for from now on. */
+    /** The town the weather is shown for from now on, picked by name: it no longer follows the phone. */
     fun setWeatherPlace(place: WeatherPlace) {
-        update { it.copy(weatherPlace = place) }
+        positionJob?.cancel()
+        mutablePosition.value = PositionStatus.Off
+        update { it.copy(weatherPlace = place, weatherByPosition = false) }
         refreshWeather(force = true)
+    }
+
+    /** Whether the user lets Lucent know roughly where the phone is. */
+    fun positionAllowed(): Boolean = positionSource.allowed()
+
+    /** From now on the weather is for where the phone is; looked up at once. */
+    fun followPosition() {
+        update { it.copy(weatherByPosition = true) }
+        refreshPosition(force = true)
+    }
+
+    /**
+     * Looks where the phone is, when the weather follows it and a widget shows it: at most
+     * every half hour unless [force]d, and only ever from the home screen in front. The
+     * weather moves only when the phone has moved far enough for it to be another weather.
+     */
+    fun refreshPosition(force: Boolean = false) {
+        val current = settings.value ?: return
+        if (!current.weatherByPosition) {
+            mutablePosition.value = PositionStatus.Off
+            return
+        }
+        if (!positionSource.allowed()) {
+            mutablePosition.value = PositionStatus.Failed
+            return
+        }
+        val shownSomewhere = layout.value.bands.values.any { band -> band.any { it.kind == WidgetKind.Weather } }
+        val now = System.currentTimeMillis()
+        val recent = now >= locatedAt && now - locatedAt < WeatherReport.STALE_AFTER_MILLIS
+        if (!force && (!shownSomewhere || recent)) return
+        if (positionJob?.isActive == true) return
+        mutablePosition.value = PositionStatus.Locating
+        positionJob = viewModelScope.launch {
+            val found = positionSource.locate()
+            // The user may have picked a town by name while the phone was looking.
+            if (settings.value?.weatherByPosition != true) return@launch
+            if (found == null) {
+                mutablePosition.value = PositionStatus.Failed
+                return@launch
+            }
+            locatedAt = System.currentTimeMillis()
+            mutablePosition.value = PositionStatus.Following
+            if (Position.moved(settings.value?.weatherPlace, found)) {
+                update { it.copy(weatherPlace = found) }
+                refreshWeather(force = true)
+            }
+        }
     }
 
     /** Towns called [query]; null when the search could not be made. */

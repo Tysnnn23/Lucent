@@ -19,6 +19,7 @@ import app.lucent.launcher.icons.IconRenderer
 import app.lucent.launcher.icons.IconStyle
 import app.lucent.launcher.icons.RenderedIcon
 import app.lucent.launcher.weather.DayForecast
+import app.lucent.launcher.weather.PositionSource
 import app.lucent.launcher.weather.Sky
 import app.lucent.launcher.weather.WeatherPlace
 import app.lucent.launcher.weather.WeatherReport
@@ -128,7 +129,16 @@ class FakeLucentApp : LucentApp() {
             if (calendarAllowed) calendarEvents.filter { it.end > from && it.start < to } else emptyList()
     }
 
+    /** A phone that is where a test says it is, once the test lets that be known. */
+    override fun createPositionSource(): PositionSource = object : PositionSource {
+        override fun allowed(): Boolean = positionAllowed
+
+        override suspend fun locate(): WeatherPlace? = if (positionAllowed) position else null
+    }
+
     companion object {
+        var positionAllowed = false
+        var position: WeatherPlace? = null
         var calendarAllowed = false
         var calendarEvents = emptyList<CalendarEvent>()
         val LYON = WeatherPlace("Lyon", "Auvergne-Rhône-Alpes, France", 45.74906, 4.84789)

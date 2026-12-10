@@ -6,6 +6,8 @@ import app.lucent.launcher.apps.AppSource
 import app.lucent.launcher.calendar.EventSource
 import app.lucent.launcher.calendar.SystemEventSource
 import app.lucent.launcher.weather.OpenMeteoSource
+import app.lucent.launcher.weather.PositionSource
+import app.lucent.launcher.weather.SystemPositionSource
 import app.lucent.launcher.weather.WeatherSource
 import app.lucent.launcher.widgets.AppWidgets
 
@@ -22,7 +24,12 @@ open class LucentApp : Application() {
     /** Where the calendar widget reads the user's events, once allowed to. */
     val eventSource: EventSource by lazy { createEventSource() }
 
+    /** Where the phone is, for the weather, once the user asks for the weather to follow them. */
+    val positionSource: PositionSource by lazy { createPositionSource() }
+
     protected open fun createAppSource(): AppSource = AppRepository(this)
+
+    protected open fun createPositionSource(): PositionSource = SystemPositionSource(this)
 
     protected open fun createEventSource(): EventSource = SystemEventSource(this)
 

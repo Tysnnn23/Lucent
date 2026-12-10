@@ -30,6 +30,8 @@ data class LucentSettings(
     val icons: IconStyle = IconStyle(),
     /** The town the weather widget shows; none until the user picks one. */
     val weatherPlace: WeatherPlace? = null,
+    /** The weather follows where the phone is, instead of staying on a town picked by name. */
+    val weatherByPosition: Boolean = false,
     /** Counts of waiting notifications on icons; needs an access only the user can give. */
     val showBadges: Boolean = false,
     /** Apps kept out of the pages, the app library and search, by key. They stay installed. */
@@ -104,6 +106,7 @@ class SettingsStore(context: Context) {
                 tiltReflections = prefs[Keys.TILT_REFLECTIONS] ?: true,
             ),
             weatherPlace = WeatherPlace.decode(prefs[Keys.WEATHER_PLACE]),
+            weatherByPosition = prefs[Keys.WEATHER_BY_POSITION] ?: false,
             showBadges = prefs[Keys.SHOW_BADGES] ?: false,
             concealedApps = prefs[Keys.CONCEALED_APPS].orEmpty(),
             showFrameMeter = prefs[Keys.SHOW_FRAME_METER] ?: false,
@@ -128,6 +131,7 @@ class SettingsStore(context: Context) {
             prefs[Keys.PARALLAX] = settings.motion.parallax
             prefs[Keys.TILT_REFLECTIONS] = settings.motion.tiltReflections
             prefs[Keys.WEATHER_PLACE] = settings.weatherPlace?.encode().orEmpty()
+            prefs[Keys.WEATHER_BY_POSITION] = settings.weatherByPosition
             prefs[Keys.SHOW_BADGES] = settings.showBadges
             prefs[Keys.CONCEALED_APPS] = settings.concealedApps
             prefs[Keys.SHOW_FRAME_METER] = settings.showFrameMeter
@@ -153,6 +157,7 @@ class SettingsStore(context: Context) {
         val SHOW_BADGES = booleanPreferencesKey("notification_badges")
         val SHOW_FRAME_METER = booleanPreferencesKey("frame_meter")
         val ONBOARDING_DONE = booleanPreferencesKey("onboarding_done")
+        val WEATHER_BY_POSITION = booleanPreferencesKey("weather_by_position")
         val CONCEALED_APPS = stringSetPreferencesKey("concealed_apps")
     }
 }

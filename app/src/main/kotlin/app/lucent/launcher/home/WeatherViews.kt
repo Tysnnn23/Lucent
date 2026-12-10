@@ -64,6 +64,7 @@ import app.lucent.launcher.motion.pressable
 import app.lucent.launcher.ui.LocalLucentColors
 import app.lucent.launcher.ui.LucentType
 import app.lucent.launcher.weather.DayForecast
+import app.lucent.launcher.weather.PositionStatus
 import app.lucent.launcher.weather.Sky
 import app.lucent.launcher.weather.WeatherPlace
 import app.lucent.launcher.weather.WeatherReport
@@ -362,7 +363,9 @@ internal fun WeatherPlaceSheet(
     progress: SpringValue,
     active: Boolean,
     current: WeatherPlace?,
+    position: PositionStatus,
     search: suspend (String) -> List<WeatherPlace>?,
+    onUsePosition: () -> Unit,
     onPick: (WeatherPlace) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -448,6 +451,32 @@ internal fun WeatherPlaceSheet(
                             BasicText(stringResource(R.string.weather_place_current, current.name), style = body)
                         }
                         BasicText(stringResource(R.string.weather_place_hint), style = caption)
+                        // The other way to say where: let the weather follow the phone.
+                        Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .pressable(pressedScale = 0.98f, enabled = position != PositionStatus.Locating) {
+                                    onUsePosition()
+                                }
+                                .padding(vertical = 5.dp),
+                        ) {
+                            BasicText(
+                                stringResource(R.string.weather_use_position),
+                                style = LucentType.bodyStrong.copy(color = colors.accent),
+                                maxLines = 1,
+                            )
+                            BasicText(
+                                stringResource(
+                                    when (position) {
+                                        PositionStatus.Off -> R.string.weather_position_off
+                                        PositionStatus.Locating -> R.string.weather_position_locating
+                                        PositionStatus.Following -> R.string.weather_position_following
+                                        PositionStatus.Failed -> R.string.weather_position_failed
+                                    },
+                                ),
+                                style = caption,
+                            )
+                        }
                     }
 
                     else -> places.forEach { place ->

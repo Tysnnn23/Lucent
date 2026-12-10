@@ -107,10 +107,16 @@
     <string name="calendar_all_day">All day</string>
     <string name="calendar_tomorrow">Tomorrow · %1$s</string>
     <string name="calendar_untitled">(No title)</string>
+    <string name="weather_my_position">My position</string>
+    <string name="weather_use_position">Use my position</string>
+    <string name="weather_position_off">The weather follows the phone, to about a kilometre, instead of staying on one town.</string>
+    <string name="weather_position_locating">Looking where the phone is…</string>
+    <string name="weather_position_following">The weather follows where the phone is.</string>
+    <string name="weather_position_failed">The phone could not say where it is. Check that location is on and allowed for Lucent, then tap again.</string>
     <string name="weather_place_change">Choose a town</string>
     <string name="weather_searching">Searching…</string>
     <string name="weather_search_failed">The search did not get through. Check the connection.</string>
-    <string name="weather_privacy">The name you type, then the coordinates of the town you pick, are sent to Open-Meteo, and nothing else. Weather data by Open-Meteo.com (CC BY 4.0).</string>
+    <string name="weather_privacy">The name you type, then the coordinates of the town you pick (or of where the phone roughly is, if you choose that), are sent to Open-Meteo, and nothing else. Weather data by Open-Meteo.com (CC BY 4.0).</string>
     <string name="motion_title">Motion</string>
     <string name="motion_parallax">Wallpaper drifts with pages</string>
     <string name="motion_tilt_reflections">Reflections follow tilt</string>

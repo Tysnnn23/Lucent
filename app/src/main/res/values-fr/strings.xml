@@ -106,10 +106,16 @@
     <string name="calendar_all_day">Toute la journée</string>
     <string name="calendar_tomorrow">Demain · %1$s</string>
     <string name="calendar_untitled">(Sans titre)</string>
+    <string name="weather_my_position">Ma position</string>
+    <string name="weather_use_position">Utiliser ma position</string>
+    <string name="weather_position_off">La météo suit le téléphone, à un kilomètre près, au lieu de rester sur une ville.</string>
+    <string name="weather_position_locating">Recherche de la position du téléphone…</string>
+    <string name="weather_position_following">La météo suit la position du téléphone.</string>
+    <string name="weather_position_failed">Le téléphone n\'a pas pu dire où il est. Vérifiez que la localisation est activée et autorisée pour Lucent, puis touchez à nouveau.</string>
     <string name="weather_place_change">Choisir une ville</string>
     <string name="weather_searching">Recherche…</string>
     <string name="weather_search_failed">La recherche n\'a pas abouti. Vérifiez la connexion.</string>
-    <string name="weather_privacy">Le nom saisi, puis les coordonnées de la ville choisie, sont envoyés à Open-Meteo, et rien d\'autre. Données météo : Open-Meteo.com (CC BY 4.0).</string>
+    <string name="weather_privacy">Le nom saisi, puis les coordonnées de la ville choisie (ou de la position approximative du téléphone, si vous la choisissez), sont envoyés à Open-Meteo, et rien d\'autre. Données météo : Open-Meteo.com (CC BY 4.0).</string>
     <string name="motion_title">Mouvement</string>
     <string name="motion_parallax">Le fond glisse avec les pages</string>
     <string name="motion_tilt_reflections">Reflets selon l\'inclinaison</string>
