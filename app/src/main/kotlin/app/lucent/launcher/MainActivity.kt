@@ -1,9 +1,12 @@
 package app.lucent.launcher
 
+import android.Manifest
+import android.content.ContentUris
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import android.os.SystemClock
+import android.provider.CalendarContract
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -60,6 +63,14 @@ class MainActivity : ComponentActivity() {
         if (result.resultCode == RESULT_OK) setUpOrPlace(pending) else dropWidget(pending)
     }
 
+    private val calendarRequest = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        viewModel.refreshAgenda()
+        // Refused for good, the system no longer asks: the app's own page is where it is changed.
+        if (!granted && !shouldShowRequestPermissionRationale(Manifest.permission.READ_CALENDAR)) {
+            DeviceCare.open(this, listOf(DeviceCare.appDetails(this)))
+        }
+    }
+
     private val roleRequest = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         refreshDevice()
         // Some vendor skins close the system dialog at once without asking anything. Take the
@@ -88,6 +99,8 @@ class MainActivity : ComponentActivity() {
                 onOpenStartup = { DeviceCare.open(this, DeviceCare.startupIntents(this)) },
                 onOpenBadgeAccess = { DeviceCare.open(this, Badges.accessIntents(this)) },
                 onAddAppWidget = ::addAppWidget,
+                onRequestCalendar = { calendarRequest.launch(Manifest.permission.READ_CALENDAR) },
+                onOpenCalendar = ::openCalendar,
             )
         }
     }
@@ -122,6 +135,15 @@ class MainActivity : ComponentActivity() {
         if (home && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
             homePresses.tryEmit(Unit)
         }
+    }
+
+    /** Opens the user's calendar app on today. */
+    private fun openCalendar() {
+        val today = ContentUris.appendId(
+            CalendarContract.CONTENT_URI.buildUpon().appendPath("time"),
+            System.currentTimeMillis(),
+        )
+        runCatching { startActivity(Intent(Intent.ACTION_VIEW, today.build())) }
     }
 
     /**

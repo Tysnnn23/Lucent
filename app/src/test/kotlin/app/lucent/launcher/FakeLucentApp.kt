@@ -12,6 +12,8 @@ import androidx.compose.ui.unit.Density
 import app.lucent.launcher.apps.AppEntry
 import app.lucent.launcher.apps.AppShortcut
 import app.lucent.launcher.apps.AppSource
+import app.lucent.launcher.calendar.CalendarEvent
+import app.lucent.launcher.calendar.EventSource
 import app.lucent.launcher.icons.IconPackInfo
 import app.lucent.launcher.icons.IconRenderer
 import app.lucent.launcher.icons.IconStyle
@@ -118,7 +120,17 @@ class FakeLucentApp : LucentApp() {
         override suspend fun remembered(place: WeatherPlace, fahrenheit: Boolean): WeatherReport? = null
     }
 
+    /** A calendar that holds what a test puts in it, once the test lets it be read. */
+    override fun createEventSource(): EventSource = object : EventSource {
+        override fun allowed(): Boolean = calendarAllowed
+
+        override suspend fun between(from: Long, to: Long): List<CalendarEvent> =
+            if (calendarAllowed) calendarEvents.filter { it.end > from && it.start < to } else emptyList()
+    }
+
     companion object {
+        var calendarAllowed = false
+        var calendarEvents = emptyList<CalendarEvent>()
         val LYON = WeatherPlace("Lyon", "Auvergne-Rhône-Alpes, France", 45.74906, 4.84789)
         val LYON_ELSEWHERE = WeatherPlace("Lyon", "Mississippi, États-Unis", 34.21789, -90.54204)
         var weatherOnline = true

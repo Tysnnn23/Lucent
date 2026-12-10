@@ -102,6 +102,11 @@
     </plurals>
     <string name="concealed_choose">Choose hidden apps</string>
     <string name="concealed_body">A hidden app leaves the pages, the app library and search. It stays installed and can still be opened from the system settings: this tidies, it does not lock.</string>
+    <string name="calendar_ask">Tap to show your events</string>
+    <string name="calendar_nothing">Nothing in the next 7 days</string>
+    <string name="calendar_all_day">All day</string>
+    <string name="calendar_tomorrow">Tomorrow · %1$s</string>
+    <string name="calendar_untitled">(No title)</string>
     <string name="weather_place_change">Choose a town</string>
     <string name="weather_searching">Searching…</string>
     <string name="weather_search_failed">The search did not get through. Check the connection.</string>

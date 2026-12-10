@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -41,10 +42,12 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -76,6 +79,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import app.lucent.launcher.R
+import app.lucent.launcher.calendar.Agenda
+import app.lucent.launcher.calendar.AgendaDay
+import app.lucent.launcher.calendar.AgendaState
+import app.lucent.launcher.calendar.CalendarEvent
 import app.lucent.launcher.glass.GlassRole
 import app.lucent.launcher.glass.GlassSource
 import app.lucent.launcher.glass.LocalGlass
@@ -92,6 +99,7 @@ import app.lucent.launcher.widgets.WidgetProvider
 import com.kyant.shapes.RoundedRectangle
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.time.format.TextStyle as DateTextStyle
@@ -673,6 +681,19 @@ private fun CalendarWidget(size: WidgetSize, ink: Color) {
     val accent = WidgetAccent
     val locale = LocalConfiguration.current.locales[0]
     val month = today.month.getDisplayName(DateTextStyle.FULL, locale)
+    val agenda = LocalAgenda.current
+    val zone = remember { ZoneId.systemDefault() }
+    // What is still to come, as of this minute: an event that ends leaves the pane by itself.
+    val coming = remember(agenda.events, now, zone) {
+        Agenda.upcoming(agenda.events, now.atZone(zone).toInstant(), zone, MAX_EVENTS_SHOWN)
+    }
+    val muted = LucentType.caption.copy(color = ink.copy(alpha = 0.62f))
+    val events: @Composable (Int, Modifier) -> Unit = { count, modifier ->
+        Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (coming.isEmpty()) BasicText(stringResource(R.string.calendar_nothing), style = muted, maxLines = 2)
+            coming.take(count).forEach { EventLine(it, today, zone, locale, ink) }
+        }
+    }
     BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 14.dp)) {
         // A narrow pane has no room for a weekday written out.
         val length = if (maxWidth < NARROW_PANE) DateTextStyle.SHORT else DateTextStyle.FULL
@@ -686,7 +707,18 @@ private fun CalendarWidget(size: WidgetSize, ink: Color) {
                     maxLines = 1,
                 )
                 BasicText(today.dayOfMonth.toString(), style = figures(figure, ink = ink))
-                BasicText(month, style = LucentType.body.copy(color = ink.copy(alpha = 0.78f)), maxLines = 1)
+                val next = coming.firstOrNull()
+                if (size == WidgetSize.Small && next != null) {
+                    // On the small pane the next thing to come takes the month's place.
+                    EventLine(next, today, zone, locale, ink)
+                } else {
+                    BasicText(month, style = LucentType.body.copy(color = ink.copy(alpha = 0.78f)), maxLines = 1)
+                }
+                // Said on the widget itself: this is where the user's leave is asked.
+                if (!agenda.allowed) {
+                    Spacer(Modifier.height(4.dp))
+                    BasicText(stringResource(R.string.calendar_ask), style = muted, maxLines = 2)
+                }
             }
         }
         when (size) {
@@ -694,7 +726,11 @@ private fun CalendarWidget(size: WidgetSize, ink: Color) {
 
             WidgetSize.Medium -> Row(Modifier.fillMaxSize()) {
                 day(Modifier.weight(0.8f))
-                MonthGrid(today, locale, ink, accent, Modifier.weight(1.2f).fillMaxHeight())
+                if (agenda.allowed) {
+                    events(MEDIUM_EVENTS, Modifier.weight(1.2f).fillMaxHeight())
+                } else {
+                    MonthGrid(today, locale, ink, accent, Modifier.weight(1.2f).fillMaxHeight())
+                }
             }
 
             else -> Column(Modifier.fillMaxSize()) {
@@ -705,7 +741,60 @@ private fun CalendarWidget(size: WidgetSize, ink: Color) {
                 )
                 Spacer(Modifier.height(10.dp))
                 MonthGrid(today, locale, ink, accent, Modifier.fillMaxWidth().weight(1f))
+                Spacer(Modifier.height(10.dp))
+                if (agenda.allowed) {
+                    events(if (size == WidgetSize.Large) LARGE_EVENTS else MAX_EVENTS_SHOWN, Modifier.fillMaxWidth())
+                } else {
+                    BasicText(stringResource(R.string.calendar_ask), style = muted, maxLines = 1)
+                }
             }
+        }
+    }
+}
+
+/** What the calendar widget knows of the user's calendar. */
+internal val LocalAgenda = staticCompositionLocalOf { AgendaState() }
+
+private const val MEDIUM_EVENTS = 3
+private const val LARGE_EVENTS = 2
+private const val MAX_EVENTS_SHOWN = 5
+
+/** One event: a bar in its calendar's colour, its title, and when it is. */
+@Composable
+private fun EventLine(event: CalendarEvent, today: LocalDate, zone: ZoneId, locale: Locale, ink: Color) {
+    val hours = remember(locale) { DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale) }
+    val hour = Agenda.startTime(event, zone)?.let(hours::format) ?: stringResource(R.string.calendar_all_day)
+    val whenText = when (Agenda.day(event, today, zone)) {
+        AgendaDay.Today -> hour
+
+        AgendaDay.Tomorrow -> stringResource(R.string.calendar_tomorrow, hour)
+
+        AgendaDay.Later -> {
+            val first = Agenda.firstDay(event, zone)
+            val weekday = first.dayOfWeek.getDisplayName(DateTextStyle.SHORT, locale)
+            "$weekday ${first.dayOfMonth} · $hour"
+        }
+    }
+    val bar = if (event.color != 0) Color(event.color).copy(alpha = 1f) else WidgetAccent
+    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+        Box(
+            Modifier.width(3.dp).fillMaxHeight().drawBehind {
+                drawRoundRect(bar, cornerRadius = CornerRadius(this.size.width))
+            },
+        )
+        Column(Modifier.weight(1f)) {
+            BasicText(
+                event.title.ifBlank { stringResource(R.string.calendar_untitled) },
+                style = LucentType.caption.copy(color = ink, fontWeight = FontWeight.SemiBold),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            BasicText(
+                whenText,
+                style = LucentType.caption.copy(color = ink.copy(alpha = 0.62f), fontFeatureSettings = "tnum"),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

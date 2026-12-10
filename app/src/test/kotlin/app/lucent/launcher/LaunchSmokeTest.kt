@@ -1,14 +1,17 @@
 package app.lucent.launcher
 
+import android.Manifest
 import android.app.role.RoleManager
 import android.appwidget.AppWidgetManager
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.os.Handler
 import android.os.Looper
 import android.os.Process
 import android.os.SystemClock
+import android.provider.CalendarContract
 import android.provider.Settings
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -17,6 +20,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
+import app.lucent.launcher.calendar.CalendarEvent
 import app.lucent.launcher.data.GridSettings
 import app.lucent.launcher.data.IconScale
 import app.lucent.launcher.data.LayoutStore
@@ -1111,6 +1115,66 @@ class LaunchSmokeTest {
                 pump(300)
                 assertEquals(listOf(first), launched.map { it.key })
             }
+        }
+    }
+
+    @Test
+    fun `the calendar widget asks to read the calendar, then shows what is coming and opens it`() {
+        seedSettings(
+            Wallpaper.Procedural(ShaderWallpaper.Abyss),
+            widgets = listOf(0 to HomeWidget("calendar", WidgetKind.Calendar, WidgetSize.Medium)),
+        )
+        val now = System.currentTimeMillis()
+        val hour = 60 * 60 * 1000L
+        FakeLucentApp.calendarAllowed = false
+        FakeLucentApp.calendarEvents = listOf(
+            CalendarEvent("Dentist", now + hour, now + 2 * hour, color = 0xFF3366FF.toInt()),
+            CalendarEvent("Train to Lyon", now + 26 * hour, now + 28 * hour),
+            CalendarEvent("Long gone", now - 3 * hour, now - 2 * hour),
+        )
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                scenario.onActivity { activity ->
+                    deliverFramesOnTheClock()
+                    val density = activity.resources.displayMetrics.density
+                    val model = ViewModelProvider(activity)[HomeViewModel::class.java]
+                    val shadow = shadowOf(activity)
+                    pump(1500)
+                    awaitWallpaperMeasured(activity)
+                    val band = (240 * density).toInt()
+                    val asking = capture(activity, "calendar-asking")
+                    assertFalse(model.agenda.value.allowed)
+                    assertTrue("nothing is read before the user says so", model.agenda.value.events.isEmpty())
+
+                    // A tap on the widget is where the system's question comes from.
+                    tap(activity, 204f * density, 120f * density)
+                    pump(600)
+                    assertEquals(
+                        listOf(Manifest.permission.READ_CALENDAR),
+                        shadow.lastRequestedPermission.requestedPermissions.toList(),
+                    )
+
+                    // The user says yes: the week from now is read, what is over is not asked for.
+                    FakeLucentApp.calendarAllowed = true
+                    model.refreshAgenda()
+                    pump(1200)
+                    assertEquals(listOf("Dentist", "Train to Lyon"), model.agenda.value.events.map { it.title })
+                    val showing = capture(activity, "calendar-events")
+                    assertTrue("the events take the month's place", difference(asking, showing, 0, band) > 0.01f)
+
+                    // From then on a tap opens the user's calendar on today.
+                    shadow.clearNextStartedActivities()
+                    tap(activity, 204f * density, 120f * density)
+                    pump(600)
+                    val opened = shadow.nextStartedActivity
+                    assertEquals(Intent.ACTION_VIEW, opened.action)
+                    assertEquals(CalendarContract.AUTHORITY, opened.data?.authority)
+                    assertEquals("time", opened.data?.pathSegments?.first())
+                }
+            }
+        } finally {
+            FakeLucentApp.calendarAllowed = false
+            FakeLucentApp.calendarEvents = emptyList()
         }
     }
 

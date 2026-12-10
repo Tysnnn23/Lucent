@@ -36,6 +36,10 @@
          coordinates of the town chosen, go to Open-Meteo. Nothing else is ever sent. -->
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <!-- For the calendar widget alone, and only once the user allows it from that widget: the
+         titles and hours of coming events are read to be shown there. Nothing is kept or sent. -->
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
+
     <!-- Lets the "uninstall" action of an icon's menu open the system's own confirmation. -->
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
 

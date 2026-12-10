@@ -3,6 +3,8 @@ package app.lucent.launcher
 import android.app.Application
 import app.lucent.launcher.apps.AppRepository
 import app.lucent.launcher.apps.AppSource
+import app.lucent.launcher.calendar.EventSource
+import app.lucent.launcher.calendar.SystemEventSource
 import app.lucent.launcher.weather.OpenMeteoSource
 import app.lucent.launcher.weather.WeatherSource
 import app.lucent.launcher.widgets.AppWidgets
@@ -17,7 +19,12 @@ open class LucentApp : Application() {
     /** Where the weather widget gets its weather. */
     val weatherSource: WeatherSource by lazy { createWeatherSource() }
 
+    /** Where the calendar widget reads the user's events, once allowed to. */
+    val eventSource: EventSource by lazy { createEventSource() }
+
     protected open fun createAppSource(): AppSource = AppRepository(this)
+
+    protected open fun createEventSource(): EventSource = SystemEventSource(this)
 
     protected open fun createWeatherSource(): WeatherSource = OpenMeteoSource(this)
 }

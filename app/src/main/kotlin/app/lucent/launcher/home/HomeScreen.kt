@@ -155,6 +155,8 @@ fun HomeScreen(
     onOpenStartup: () -> Unit,
     onOpenBadgeAccess: () -> Unit,
     onAddAppWidget: (WidgetProvider, Int, WidgetSize, String?) -> Unit,
+    onRequestCalendar: () -> Unit,
+    onOpenCalendar: () -> Unit,
 ) {
     // Stored settings load in a few milliseconds; until then the window stays black rather
     // than showing glass with the wrong look.
@@ -242,6 +244,18 @@ fun HomeScreen(
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             while (true) {
                 viewModel.refreshWeather()
+                delay(WEATHER_CHECK_MILLIS)
+            }
+        }
+    }
+    val agenda by viewModel.agenda.collectAsStateWithLifecycle()
+    val hasCalendarWidget = layout.bands.values.any { band -> band.any { it.kind == WidgetKind.Calendar } }
+    // The calendar is read on every return, and now and then while the home screen stays in
+    // front: an event added in the calendar app is there when the user comes back.
+    LaunchedEffect(hasCalendarWidget) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                viewModel.refreshAgenda()
                 delay(WEATHER_CHECK_MILLIS)
             }
         }
@@ -572,6 +586,7 @@ fun HomeScreen(
             LocalIconSize provides iconSize,
             LocalIconStyle provides iconStyle,
             LocalWeather provides weather.copy(place = settings.weatherPlace),
+            LocalAgenda provides agenda,
             LocalBadges provides if (settings.showBadges) badgeCounts else NoBadges,
             LocalAppWidgets provides viewModel.appWidgets,
         ) {
@@ -979,6 +994,11 @@ fun HomeScreen(
                                             picker.animateTo(1f)
                                         },
                                         onTap = { widget ->
+                                            if (widget.kind == WidgetKind.Calendar) {
+                                                haptics.tap()
+                                                // First the user's leave; once given, their calendar.
+                                                if (agenda.allowed) onOpenCalendar() else onRequestCalendar()
+                                            }
                                             if (widget.kind == WidgetKind.Weather) {
                                                 haptics.tap()
                                                 // Without a town there is nothing to ask for yet.

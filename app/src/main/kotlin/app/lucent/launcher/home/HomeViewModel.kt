@@ -12,6 +12,9 @@ import app.lucent.launcher.apps.AppEntry
 import app.lucent.launcher.apps.AppSearch
 import app.lucent.launcher.apps.AppSource
 import app.lucent.launcher.apps.suggestedApps
+import app.lucent.launcher.calendar.Agenda
+import app.lucent.launcher.calendar.AgendaState
+import app.lucent.launcher.calendar.EventSource
 import app.lucent.launcher.data.LayoutStore
 import app.lucent.launcher.data.LucentSettings
 import app.lucent.launcher.data.SettingsStore
@@ -95,6 +98,13 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     private val weatherSource: WeatherSource = (application as LucentApp).weatherSource
     private val mutableWeather = MutableStateFlow(WeatherState())
     private var weatherJob: Job? = null
+
+    private val eventSource: EventSource = (application as LucentApp).eventSource
+    private val mutableAgenda = MutableStateFlow(AgendaState())
+    private var agendaJob: Job? = null
+
+    /** What the calendar widget knows of the user's calendar. */
+    val agenda: StateFlow<AgendaState> = mutableAgenda.asStateFlow()
 
     /** What the weather widget shows. */
     val weather: StateFlow<WeatherState> = mutableWeather.asStateFlow()
@@ -212,6 +222,26 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             }
             val fresh = weatherSource.fetch(place, fahrenheit)
             mutableWeather.value = WeatherState(place, fresh ?: remembered, failed = fresh == null)
+        }
+    }
+
+    /**
+     * Reads the coming week from the user's calendar, when they allow it and a calendar widget
+     * is there to show it. Without either, nothing is read.
+     */
+    fun refreshAgenda() {
+        val allowed = eventSource.allowed()
+        val shownSomewhere = layout.value.bands.values.any { band -> band.any { it.kind == WidgetKind.Calendar } }
+        if (!allowed || !shownSomewhere) {
+            agendaJob?.cancel()
+            mutableAgenda.value = AgendaState(allowed)
+            return
+        }
+        if (agendaJob?.isActive == true) return
+        agendaJob = viewModelScope.launch {
+            val now = System.currentTimeMillis()
+            val events = eventSource.between(now, now + Agenda.DAYS_AHEAD * DAY_MILLIS)
+            mutableAgenda.value = AgendaState(allowed = true, events = events)
         }
     }
 
@@ -359,6 +389,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     private companion object {
         const val SAVE_DEBOUNCE_MILLIS = 400L
+        const val DAY_MILLIS = 24 * 60 * 60 * 1000L
 
         /** Six rows of four, until the screen says how many rows it really has. */
         val DEFAULT_PAGE_SHAPE = PageShape(columns = 4, rows = 6)

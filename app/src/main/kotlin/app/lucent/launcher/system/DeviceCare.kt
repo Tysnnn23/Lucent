@@ -52,6 +52,7 @@ object DeviceCare {
     private fun component(packageName: String, className: String) =
         Intent().setComponent(ComponentName(packageName, className))
 
-    private fun appDetails(context: Context) =
+    /** Lucent's own page in the system's settings, where its permissions are changed. */
+    fun appDetails(context: Context) =
         Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
 }

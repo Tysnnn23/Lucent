@@ -96,10 +96,16 @@
     <string name="concealed_none">Aucune app masquée</string>
     <plurals name="concealed_count">
         <item quantity="one">%1$d app masquée</item>
+        <item quantity="many">%1$d d\'apps masquées</item>
         <item quantity="other">%1$d apps masquées</item>
     </plurals>
     <string name="concealed_choose">Choisir les apps masquées</string>
     <string name="concealed_body">Une app masquée quitte les pages, la bibliothèque d\'apps et la recherche. Elle reste installée et s\'ouvre encore depuis les réglages du système : c\'est du rangement, pas un verrou.</string>
+    <string name="calendar_ask">Touchez pour afficher vos événements</string>
+    <string name="calendar_nothing">Rien dans les 7 prochains jours</string>
+    <string name="calendar_all_day">Toute la journée</string>
+    <string name="calendar_tomorrow">Demain · %1$s</string>
+    <string name="calendar_untitled">(Sans titre)</string>
     <string name="weather_place_change">Choisir une ville</string>
     <string name="weather_searching">Recherche…</string>
     <string name="weather_search_failed">La recherche n\'a pas abouti. Vérifiez la connexion.</string>

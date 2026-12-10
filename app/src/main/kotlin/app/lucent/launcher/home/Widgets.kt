@@ -35,7 +35,9 @@ enum class WidgetSize(val rows: Int, val halfWidth: Boolean) {
 /** The widgets Lucent draws itself. */
 enum class WidgetKind(val answersTaps: Boolean = false) {
     Clock,
-    Calendar,
+
+    /** A tap asks for leave to show the user's events, then opens their calendar. */
+    Calendar(answersTaps = true),
     Battery,
 
     /** A tap asks for the weather again, or for a town when none is chosen. */
