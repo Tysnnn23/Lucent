@@ -20,6 +20,9 @@ import app.lucent.launcher.data.LayoutStore
 import app.lucent.launcher.data.LucentSettings
 import app.lucent.launcher.data.SettingsStore
 import app.lucent.launcher.data.UsageStore
+import app.lucent.launcher.migration.ForeignLayout
+import app.lucent.launcher.migration.ForeignRead
+import app.lucent.launcher.migration.LauncherLayoutSource
 import app.lucent.launcher.wallpaper.Wallpaper
 import app.lucent.launcher.wallpaper.WallpaperStore
 import app.lucent.launcher.weather.OpenMeteo
@@ -121,6 +124,12 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     /** What the weather widget shows. */
     val weather: StateFlow<WeatherState> = mutableWeather.asStateFlow()
+
+    private val launcherLayouts: LauncherLayoutSource = (application as LucentApp).launcherLayoutSource
+    private val mutableTakeover = MutableStateFlow<TakeoverState>(TakeoverState.Idle)
+
+    /** Where taking over the arrangement of the phone's own launcher stands. */
+    val takeover: StateFlow<TakeoverState> = mutableTakeover.asStateFlow()
 
     private val mutableWallpaperImage = MutableStateFlow<ImageBitmap?>(null)
     val wallpaperImage: StateFlow<ImageBitmap?> = mutableWallpaperImage.asStateFlow()
@@ -354,6 +363,48 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         val resized = layout.value.resizeWidget(id, size, pageShape.value) ?: return false
         commitLayout(resized)
         return true
+    }
+
+    /**
+     * Asks the phone's own launcher how its home screen is arranged, and works out what
+     * Lucent's would become. Nothing changes until [applyTakeover].
+     */
+    fun readOtherLauncher() {
+        if (mutableTakeover.value == TakeoverState.Reading) return
+        mutableTakeover.value = TakeoverState.Reading
+        viewModelScope.launch {
+            mutableTakeover.value = when (val read = launcherLayouts.read()) {
+                is ForeignRead.Layout -> {
+                    val current = layout.value.toStored()
+                    val apps = installed.value
+                    val imported = ForeignLayout.arrange(read.launcher, read.items, apps, keep = current.widgets)
+                    if (imported.apps == 0) {
+                        TakeoverState.Unavailable
+                    } else {
+                        // Apps the user took off the home screen stay off, unless the other
+                        // launcher shows them.
+                        val stored = imported.stored.copy(hidden = current.hidden)
+                        TakeoverState.Ready(imported, reconcile(stored, apps).fitted(pageShape.value))
+                    }
+                }
+
+                is ForeignRead.Refused -> TakeoverState.Refused(read.launcher)
+
+                ForeignRead.Unavailable -> TakeoverState.Unavailable
+            }
+        }
+    }
+
+    /** Arranges the home screen as previewed; one Undo brings back what was there. */
+    fun applyTakeover(): Boolean {
+        val ready = mutableTakeover.value as? TakeoverState.Ready ?: return false
+        commitLayout(ready.preview)
+        mutableTakeover.value = TakeoverState.Idle
+        return true
+    }
+
+    fun dismissTakeover() {
+        mutableTakeover.value = TakeoverState.Idle
     }
 
     /** Replaces the arrangement with [layout], an edit of what [HomeViewModel.layout] shows. */

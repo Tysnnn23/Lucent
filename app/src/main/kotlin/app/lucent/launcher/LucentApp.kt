@@ -5,6 +5,8 @@ import app.lucent.launcher.apps.AppRepository
 import app.lucent.launcher.apps.AppSource
 import app.lucent.launcher.calendar.EventSource
 import app.lucent.launcher.calendar.SystemEventSource
+import app.lucent.launcher.migration.LauncherLayoutSource
+import app.lucent.launcher.migration.SystemLauncherLayoutSource
 import app.lucent.launcher.weather.OpenMeteoSource
 import app.lucent.launcher.weather.PositionSource
 import app.lucent.launcher.weather.SystemPositionSource
@@ -27,7 +29,12 @@ open class LucentApp : Application() {
     /** Where the phone is, for the weather, once the user asks for the weather to follow them. */
     val positionSource: PositionSource by lazy { createPositionSource() }
 
+    /** The home screen of the launcher the phone came with, for taking its arrangement over. */
+    val launcherLayoutSource: LauncherLayoutSource by lazy { createLauncherLayoutSource() }
+
     protected open fun createAppSource(): AppSource = AppRepository(this)
+
+    protected open fun createLauncherLayoutSource(): LauncherLayoutSource = SystemLauncherLayoutSource(this)
 
     protected open fun createPositionSource(): PositionSource = SystemPositionSource(this)
 

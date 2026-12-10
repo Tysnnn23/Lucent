@@ -25,7 +25,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ShaderBrush
@@ -128,6 +130,7 @@ internal fun ControlPanel(
     iconPacks: List<IconPackInfo>,
     onChooseWeatherPlace: () -> Unit,
     onChooseConcealedApps: () -> Unit,
+    onTakeOver: () -> Unit,
     onRunSetup: () -> Unit,
     onOpenBadgeAccess: () -> Unit,
     onSettings: ((LucentSettings) -> LucentSettings) -> Unit,
@@ -169,7 +172,7 @@ internal fun ControlPanel(
         ) {
             BasicText(stringResource(R.string.glass_title), style = LucentType.title.copy(color = colors.onGlass))
 
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(Modifier.fillMaxWidth().panelGroup(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 BasicText(stringResource(R.string.glass_transparency), style = body)
                 LucentSlider(
                     value = settings.glass.transparency,
@@ -189,7 +192,7 @@ internal fun ControlPanel(
                 },
             )
 
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(Modifier.fillMaxWidth().panelGroup(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 BasicText(stringResource(R.string.quality_title), style = body)
                 LucentSegmented(
                     options = listOf(
@@ -216,7 +219,7 @@ internal fun ControlPanel(
                 )
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.fillMaxWidth().panelGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 BasicText(stringResource(R.string.wallpaper_title), style = body)
                 // Wraps: there are more wallpapers than fit on one line.
                 FlowRow(
@@ -234,7 +237,7 @@ internal fun ControlPanel(
                 }
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.fillMaxWidth().panelGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 BasicText(stringResource(R.string.grid_title), style = body)
                 LucentSegmented(
                     options = (GridSettings.MIN_COLUMNS..GridSettings.MAX_COLUMNS).map {
@@ -263,7 +266,7 @@ internal fun ControlPanel(
                 )
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.fillMaxWidth().panelGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 BasicText(stringResource(R.string.icons_title), style = body)
                 LucentSegmented(
                     options = listOf(
@@ -305,7 +308,7 @@ internal fun ControlPanel(
                 }
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.fillMaxWidth().panelGroup(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 BasicText(stringResource(R.string.weather_title), style = body)
                 BasicText(
                     settings.weatherPlace?.let { place ->
@@ -320,7 +323,7 @@ internal fun ControlPanel(
                 )
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.fillMaxWidth().panelGroup(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 BasicText(stringResource(R.string.concealed_title), style = body)
                 val count = settings.concealedApps.size
                 BasicText(
@@ -338,7 +341,13 @@ internal fun ControlPanel(
                 )
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.fillMaxWidth().panelGroup(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                BasicText(stringResource(R.string.takeover_section), style = body)
+                BasicText(stringResource(R.string.takeover_caption), style = caption)
+                LucentButton(stringResource(R.string.takeover_action), primary = false, onClick = onTakeOver)
+            }
+
+            Column(Modifier.fillMaxWidth().panelGroup(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 BasicText(stringResource(R.string.motion_title), style = body)
                 SwitchRow(
                     label = stringResource(R.string.motion_parallax),
@@ -357,7 +366,7 @@ internal fun ControlPanel(
                 }
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.fillMaxWidth().panelGroup(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 SwitchRow(
                     label = stringResource(R.string.badges_title),
                     checked = settings.showBadges,
@@ -409,6 +418,31 @@ internal fun ControlPanel(
         }
     }
 }
+
+/**
+ * Sets a section of the panel on a card of its own, so that the panel reads as a few groups
+ * rather than as one long list. The card is painted past the section's bounds, in the space
+ * between sections: nothing moves.
+ */
+@Composable
+private fun Modifier.panelGroup(): Modifier {
+    val fill = LocalLucentColors.current.onGlass.copy(alpha = GROUP_FILL)
+    return drawBehind {
+        val sideways = GroupOutsetSideways.toPx()
+        val upwards = GroupOutsetUpwards.toPx()
+        drawRoundRect(
+            color = fill,
+            topLeft = Offset(-sideways, -upwards),
+            size = Size(size.width + sideways * 2f, size.height + upwards * 2f),
+            cornerRadius = CornerRadius(GroupCorner.toPx()),
+        )
+    }
+}
+
+private const val GROUP_FILL = 0.07f
+private val GroupOutsetSideways = 10.dp
+private val GroupOutsetUpwards = 5.dp
+private val GroupCorner = 16.dp
 
 /** A capsule button: filled with the accent colour when [primary], quiet otherwise. */
 @Composable

@@ -185,4 +185,18 @@
     <string name="widget_app">Widget</string>
     <string name="widget_app_gone">This widget is no longer available. Remove it while arranging.</string>
     <string name="widget_from_apps">From your apps</string>
+    <string name="takeover_section">Home screen of this phone</string>
+    <string name="takeover_caption">Arrange Lucent like the home screen the phone came with: same pages, same folders, same dock. A preview is shown first.</string>
+    <string name="takeover_action">Take over its arrangement</string>
+    <string name="takeover_title">Arrangement of %1$s</string>
+    <string name="takeover_reading">Reading the other home screen…</string>
+    <string name="takeover_summary">Apps: %1$d · Pages: %2$d · Folders: %3$d</string>
+    <string name="takeover_widgets_left">Widgets left behind: %1$d. A widget belongs to the launcher that shows it; add them again here.</string>
+    <string name="takeover_unknown_left">Shortcuts left behind: %1$d.</string>
+    <string name="takeover_replaces">This replaces the arrangement you have now. Undo brings it back.</string>
+    <string name="takeover_apply">Use it</string>
+    <string name="takeover_cancel">Cancel</string>
+    <string name="takeover_close">Close</string>
+    <string name="takeover_refused">%1$s keeps its home screen to itself: it did not let Lucent read it. Nothing has changed.</string>
+    <string name="takeover_unavailable">No other home screen on this phone could be read. Nothing has changed.</string>
 </resources>

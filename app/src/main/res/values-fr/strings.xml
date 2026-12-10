@@ -184,4 +184,18 @@
     <string name="widget_app">Widget</string>
     <string name="widget_app_gone">Ce widget n\'est plus disponible. Retirez-le en mode édition.</string>
     <string name="widget_from_apps">De vos applications</string>
+    <string name="takeover_section">Écran d\'accueil du téléphone</string>
+    <string name="takeover_caption">Ranger Lucent comme l\'écran d\'accueil d\'origine du téléphone : mêmes pages, mêmes dossiers, même dock. Un aperçu est montré d\'abord.</string>
+    <string name="takeover_action">Reprendre sa disposition</string>
+    <string name="takeover_title">Disposition de %1$s</string>
+    <string name="takeover_reading">Lecture de l\'autre écran d\'accueil…</string>
+    <string name="takeover_summary">Apps : %1$d · Pages : %2$d · Dossiers : %3$d</string>
+    <string name="takeover_widgets_left">Widgets non repris : %1$d. Un widget appartient au lanceur qui l\'affiche ; ils se rajoutent ici.</string>
+    <string name="takeover_unknown_left">Raccourcis non repris : %1$d.</string>
+    <string name="takeover_replaces">Cela remplace la disposition actuelle. Annuler la fait revenir.</string>
+    <string name="takeover_apply">L\'utiliser</string>
+    <string name="takeover_cancel">Annuler</string>
+    <string name="takeover_close">Fermer</string>
+    <string name="takeover_refused">%1$s garde son écran d\'accueil pour lui : il n\'a pas laissé Lucent le lire. Rien n\'a changé.</string>
+    <string name="takeover_unavailable">Aucun autre écran d\'accueil de ce téléphone n\'a pu être lu. Rien n\'a changé.</string>
 </resources>

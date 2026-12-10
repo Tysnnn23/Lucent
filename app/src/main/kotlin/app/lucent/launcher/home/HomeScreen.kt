@@ -201,6 +201,7 @@ fun HomeScreen(
     var stackOnto by rememberSaveable { mutableStateOf<String?>(null) }
     val places = rememberSpringValue(0f)
     val concealer = rememberSpringValue(0f)
+    val takeover = rememberSpringValue(0f)
     val stressOffset = rememberSpringValue(0f)
     var cardLaunch by remember { mutableStateOf<CardLaunch?>(null) }
     // Coming back: the icons land in a wave that starts where the app was opened from.
@@ -231,6 +232,7 @@ fun HomeScreen(
     val pickerVisible by remember { derivedStateOf { picker.value > 0.002f || picker.target > 0f } }
     val placesVisible by remember { derivedStateOf { places.value > 0.002f || places.target > 0f } }
     val concealerVisible by remember { derivedStateOf { concealer.value > 0.002f || concealer.target > 0f } }
+    val takeoverVisible by remember { derivedStateOf { takeover.value > 0.002f || takeover.target > 0f } }
     val weather by viewModel.weather.collectAsStateWithLifecycle()
     // What other apps offer is read when the picker opens: apps come and go.
     var widgetProviders by remember { mutableStateOf(emptyList<WidgetProvider>()) }
@@ -391,6 +393,12 @@ fun HomeScreen(
         }
     }
     val closeConcealer = { if (concealer.target > 0f) concealer.animateTo(0f, LucentSprings.snappy()) }
+    val closeTakeover = {
+        if (takeover.target > 0f) {
+            takeover.animateTo(0f, LucentSprings.snappy())
+            viewModel.dismissTakeover()
+        }
+    }
     val openPanel = { panel.animateTo(1f) }
     val startEditing = {
         if (!session.editing) {
@@ -463,6 +471,8 @@ fun HomeScreen(
 
             concealer.target > 0f -> closeConcealer()
 
+            takeover.target > 0f -> closeTakeover()
+
             panel.target > 0f -> closePanel()
 
             picker.target > 0f -> closePicker()
@@ -483,6 +493,7 @@ fun HomeScreen(
             val somethingOpen = panel.target > 0f ||
                 places.target > 0f ||
                 concealer.target > 0f ||
+                takeover.target > 0f ||
                 folder.target > 0f ||
                 search.target > 0f ||
                 menu.target > 0f ||
@@ -978,7 +989,7 @@ fun HomeScreen(
                         .editGestures(
                             enabled =
                                 !panelVisible && !searchVisible && !promptVisible && !sheetVisible && !pickerVisible &&
-                                    !placesVisible && !concealerVisible,
+                                    !placesVisible && !concealerVisible && !takeoverVisible,
                             host = host,
                         ),
                 ) {
@@ -1315,6 +1326,11 @@ fun HomeScreen(
                             closePanel()
                             concealer.animateTo(1f)
                         },
+                        onTakeOver = {
+                            closePanel()
+                            viewModel.readOtherLauncher()
+                            takeover.animateTo(1f)
+                        },
                         onRunSetup = {
                             closePanel()
                             stopEditing()
@@ -1366,6 +1382,20 @@ fun HomeScreen(
                             viewModel.setConcealed(app.key, concealed)
                         },
                         onDismiss = closeConcealer,
+                    )
+                }
+
+                if (takeoverVisible) {
+                    val state by viewModel.takeover.collectAsStateWithLifecycle()
+                    TakeoverSheet(
+                        progress = takeover,
+                        state = state,
+                        columns = settings.grid.columns,
+                        onApply = {
+                            if (viewModel.applyTakeover()) haptics.confirm()
+                            takeover.animateTo(0f, LucentSprings.snappy())
+                        },
+                        onDismiss = closeTakeover,
                     )
                 }
 

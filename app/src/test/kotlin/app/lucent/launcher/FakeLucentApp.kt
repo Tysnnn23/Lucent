@@ -18,6 +18,8 @@ import app.lucent.launcher.icons.IconPackInfo
 import app.lucent.launcher.icons.IconRenderer
 import app.lucent.launcher.icons.IconStyle
 import app.lucent.launcher.icons.RenderedIcon
+import app.lucent.launcher.migration.ForeignRead
+import app.lucent.launcher.migration.LauncherLayoutSource
 import app.lucent.launcher.weather.DayForecast
 import app.lucent.launcher.weather.PositionSource
 import app.lucent.launcher.weather.Sky
@@ -136,7 +138,13 @@ class FakeLucentApp : LucentApp() {
         override suspend fun locate(): WeatherPlace? = if (positionAllowed) position else null
     }
 
+    /** The launcher the phone came with, as a test describes it. */
+    override fun createLauncherLayoutSource(): LauncherLayoutSource = object : LauncherLayoutSource {
+        override suspend fun read(): ForeignRead = otherLauncher
+    }
+
     companion object {
+        var otherLauncher: ForeignRead = ForeignRead.Unavailable
         var positionAllowed = false
         var position: WeatherPlace? = null
         var calendarAllowed = false

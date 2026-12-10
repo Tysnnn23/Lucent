@@ -3,6 +3,7 @@ package app.lucent.launcher
 import android.Manifest
 import android.app.role.RoleManager
 import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -28,6 +29,7 @@ import app.lucent.launcher.data.LucentSettings
 import app.lucent.launcher.data.MotionSettings
 import app.lucent.launcher.data.SettingsStore
 import app.lucent.launcher.glass.GlassSettings
+import app.lucent.launcher.glass.LensShader
 import app.lucent.launcher.glass.QualityMode
 import app.lucent.launcher.home.HomeItem
 import app.lucent.launcher.home.HomeViewModel
@@ -36,14 +38,18 @@ import app.lucent.launcher.home.LayoutCodec
 import app.lucent.launcher.home.OnboardingStep
 import app.lucent.launcher.home.StoredItem
 import app.lucent.launcher.home.StoredLayout
+import app.lucent.launcher.home.TakeoverState
 import app.lucent.launcher.home.WidgetBand
 import app.lucent.launcher.home.WidgetKind
 import app.lucent.launcher.home.WidgetSize
 import app.lucent.launcher.home.holds
+import app.lucent.launcher.home.toStored
 import app.lucent.launcher.icons.IconMode
 import app.lucent.launcher.icons.IconPackInfo
 import app.lucent.launcher.icons.IconStyle
 import app.lucent.launcher.icons.IconTone
+import app.lucent.launcher.migration.ForeignItem
+import app.lucent.launcher.migration.ForeignRead
 import app.lucent.launcher.notifications.Badges
 import app.lucent.launcher.wallpaper.ShaderWallpaper
 import app.lucent.launcher.wallpaper.Wallpaper
@@ -61,6 +67,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -87,6 +94,12 @@ class LaunchSmokeTest {
     private fun deliverFramesOnTheClock() {
         ShadowChoreographer.setPaused(true)
         ShadowChoreographer.setFrameDelay(Duration.ofMillis(FRAME_MILLIS))
+    }
+
+    /** The renderer on a computer only reads the older spelling of the glass shader. */
+    @Before
+    fun speakTheRenderersDialect() {
+        LensShader.legacySampling = true
     }
 
     @After
@@ -150,10 +163,12 @@ class LaunchSmokeTest {
         widgets: List<Pair<Int, HomeWidget>> = emptyList(),
         weatherPlace: WeatherPlace? = null,
         showBadges: Boolean = false,
+        quality: QualityMode = QualityMode.Static,
+        transparency: Float = 0.3f,
     ) = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val settings = LucentSettings(
-            glass = GlassSettings(transparency = 0.3f, qualityMode = QualityMode.Static),
+            glass = GlassSettings(transparency = transparency, qualityMode = quality),
             wallpaper = wallpaper,
             motion = MotionSettings(parallax = parallax),
             grid = grid,
@@ -1005,7 +1020,7 @@ class LaunchSmokeTest {
                     pump(900)
                 }
                 capture(activity, "concealed-panel")
-                tap(activity, 120f * density, 503f * density)
+                tap(activity, 120f * density, 365f * density)
                 pump(1500)
                 capture(activity, "concealed-sheet")
 
@@ -1025,6 +1040,113 @@ class LaunchSmokeTest {
                 pump(1500)
                 assertTrue(inLibrary() && app in model.search(app.label))
                 assertEquals(app.key, model.layout.value.pages.last().last().key)
+            }
+        }
+    }
+
+    @Test
+    fun `the arrangement of the launcher the phone came with is previewed, taken over, and given back by undo`() {
+        seedSettings(Wallpaper.Procedural(ShaderWallpaper.Abyss))
+
+        fun theirs(id: Long, app: Int, container: Long, screen: Int, x: Int, y: Int) = ForeignItem(
+            id,
+            ForeignItem.Kind.App,
+            container,
+            screen,
+            x,
+            y,
+            ComponentName("fake.app$app", "fake.app$app.Main"),
+        )
+        FakeLucentApp.otherLauncher = ForeignRead.Layout(
+            "Vendor Home",
+            (0 until 4).map { theirs(100L + it, 10 + it, ForeignItem.DOCK, it, it, 0) } +
+                (0 until 6).map { theirs(200L + it, 20 + it, ForeignItem.DESKTOP, 0, it % 4, it / 4) } +
+                ForeignItem(300, ForeignItem.Kind.Folder, ForeignItem.DESKTOP, 0, 2, 1, title = "Tools") +
+                (0 until 3).map { theirs(310L + it, 30 + it, 300, 0, it, 0) } +
+                ForeignItem(400, ForeignItem.Kind.Widget, ForeignItem.DESKTOP, 1, 0, 0) +
+                (0 until 2).map { theirs(500L + it, 40 + it, ForeignItem.DESKTOP, 1, it, 2) },
+        )
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                deliverFramesOnTheClock()
+                val density = activity.resources.displayMetrics.density
+                val model = ViewModelProvider(activity)[HomeViewModel::class.java]
+                pump(1500)
+                val height = activity.window.decorView.height
+                val before = model.layout.value
+
+                // Settings, then down to "Take over its arrangement".
+                longPress(activity, 109f * density, 420f * density)
+                pump(1500)
+                tap(activity, 52f * density, height - 122f * density)
+                pump(1500)
+                repeat(3) {
+                    swipeDown(activity, 204f * density, 700f * density, 200f * density)
+                    pump(900)
+                }
+                capture(activity, "takeover-panel")
+                tap(activity, 130f * density, TAKEOVER_BUTTON_Y * density)
+                pump(1500)
+                capture(activity, "takeover-preview")
+                val ready = model.takeover.value as TakeoverState.Ready
+                assertEquals("Vendor Home", ready.imported.launcher)
+                assertEquals(1, ready.imported.widgetsLeft)
+                assertEquals("nothing changes before the user says so", before, model.layout.value)
+
+                // "Use it": their dock, their first page with its folder, then their second.
+                tap(activity, 300f * density, TAKEOVER_APPLY_Y * density)
+                pump(1500)
+                capture(activity, "takeover-applied")
+                val after = model.layout.value
+                assertEquals((10 until 14).map(::appKey), after.dock.map { it.key })
+                assertEquals((20 until 26).map(::appKey), after.pages[0].take(6).map { it.key })
+                val folder = after.pages[0][6] as HomeItem.Folder
+                assertEquals("Tools", folder.name)
+                assertEquals((30 until 33).map(::appKey), folder.apps.map { it.key })
+                assertEquals(listOf(appKey(40), appKey(41)), after.pages[1].take(2).map { it.key })
+                assertEquals("every app is still on the home screen", 70, after.apps.size)
+                assertEquals(TakeoverState.Idle, model.takeover.value)
+                assertEquals(after.toStored(), storedLayout(activity))
+
+                // One undo gives back what was there.
+                model.undo()
+                pump(600)
+                assertEquals(before, model.layout.value)
+            }
+        }
+    }
+
+    @Test
+    fun `a launcher that keeps its home screen to itself is named, and nothing changes`() {
+        seedSettings(Wallpaper.Procedural(ShaderWallpaper.Abyss))
+        FakeLucentApp.otherLauncher = ForeignRead.Refused("Vendor Home")
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                deliverFramesOnTheClock()
+                val density = activity.resources.displayMetrics.density
+                val model = ViewModelProvider(activity)[HomeViewModel::class.java]
+                pump(1500)
+                val height = activity.window.decorView.height
+                val before = model.layout.value
+                longPress(activity, 109f * density, 420f * density)
+                pump(1500)
+                tap(activity, 52f * density, height - 122f * density)
+                pump(1500)
+                repeat(3) {
+                    swipeDown(activity, 204f * density, 700f * density, 200f * density)
+                    pump(900)
+                }
+                tap(activity, 130f * density, TAKEOVER_BUTTON_Y * density)
+                pump(1500)
+                val told = capture(activity, "takeover-refused")
+                assertEquals(TakeoverState.Refused("Vendor Home"), model.takeover.value)
+                // "Close" closes.
+                tap(activity, 70f * density, TAKEOVER_CLOSE_Y * density)
+                pump(1500)
+                val closed = capture(activity, "takeover-refused-closed")
+                assertTrue("the sheet went away", difference(told, closed, height * 2 / 3, height - 40) > 0.2f)
+                assertEquals(TakeoverState.Idle, model.takeover.value)
+                assertEquals(before, model.layout.value)
             }
         }
     }
@@ -1565,6 +1687,9 @@ class LaunchSmokeTest {
     private companion object {
         const val FRAME_MILLIS = 16L
         const val SEED_ATTEMPTS = 5
+        const val TAKEOVER_BUTTON_Y = 503f
+        const val TAKEOVER_APPLY_Y = 840f
+        const val TAKEOVER_CLOSE_Y = 840f
         const val STORE_ATTEMPTS = 60
         const val SEED_SETTLE_MILLIS = 60L
         const val BAND_BLUE = 0xFF1565C0.toInt()

@@ -30,7 +30,23 @@
         <intent>
             <action android:name="com.novalauncher.THEME" />
         </intent>
+        <!-- The phone's other home screen apps: seen so that "take over my home screen" can
+             ask the one the phone came with how it is arranged. -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.HOME" />
+        </intent>
     </queries>
+
+    <!-- For "take over my home screen" alone, and only when the user taps it: reading how the
+         launcher the phone came with arranges its pages, folders and dock, to offer the same
+         arrangement here. These are those launchers' own permissions (Honor and Huawei, and
+         the stock Android one they derive from); each launcher decides whether to honour
+         them. Nothing is written to it and nothing leaves the phone. -->
+    <uses-permission android:name="com.hihonor.android.launcher.permission.READ_SETTINGS" />
+    <uses-permission android:name="com.huawei.android.launcher.permission.READ_SETTINGS" />
+    <uses-permission android:name="com.android.launcher3.permission.READ_SETTINGS" />
+    <uses-permission android:name="com.android.launcher.permission.READ_SETTINGS" />
 
     <!-- For the weather widget alone: the name of a town while it is searched for, then the
          coordinates of the town chosen, go to Open-Meteo. Nothing else is ever sent. -->
