@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -47,14 +48,18 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -96,7 +101,9 @@ import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 private val WidgetShape = RoundedRectangle(30.dp)
 private val WidgetGap = 7.dp
@@ -480,26 +487,31 @@ internal fun WidgetPicker(
                     style = LucentType.caption.copy(color = colors.onGlassMuted),
                 )
                 providers.forEach { provider ->
-                    Column(
-                        Modifier
+                    Row(
+                        modifier = Modifier
                             .fillMaxWidth()
                             .graphicsLayer { alpha = if (hasRoom) 1f else 0.4f }
                             .pressable(pressedScale = 0.98f, enabled = hasRoom) { onPickProvider(provider) }
                             .padding(vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        BasicText(
-                            provider.label,
-                            style = LucentType.bodyStrong.copy(color = colors.onGlass),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        if (provider.appLabel != provider.label) {
+                        ProviderPreview(provider)
+                        Column(Modifier.weight(1f)) {
                             BasicText(
-                                provider.appLabel,
-                                style = LucentType.caption.copy(color = colors.onGlassMuted),
+                                provider.label,
+                                style = LucentType.bodyStrong.copy(color = colors.onGlass),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
+                            if (provider.appLabel != provider.label) {
+                                BasicText(
+                                    provider.appLabel,
+                                    style = LucentType.caption.copy(color = colors.onGlassMuted),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
                     }
                 }
@@ -508,6 +520,32 @@ internal fun WidgetPicker(
     }
 }
 
+/**
+ * The picture its maker gives of another app's widget, on a small plate; the plate stays empty
+ * until the picture is read, and when there is none to be had.
+ */
+@Composable
+private fun ProviderPreview(provider: WidgetProvider) {
+    val widgets = LocalAppWidgets.current
+    val side = with(LocalDensity.current) { ProviderPreviewWidth.roundToPx() }
+    val picture by produceState<ImageBitmap?>(null, provider.key, widgets) {
+        value = withContext(Dispatchers.IO) { widgets?.preview(provider, side)?.asImageBitmap() }
+    }
+    Box(
+        Modifier
+            .size(ProviderPreviewWidth, ProviderPreviewHeight)
+            .clip(ProviderPreviewShape)
+            .drawBehind { drawRect(Color.White.copy(alpha = 0.14f)) }
+            .padding(5.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        picture?.let { Image(it, contentDescription = null, contentScale = ContentScale.Fit) }
+    }
+}
+
+private val ProviderPreviewWidth = 76.dp
+private val ProviderPreviewHeight = 56.dp
+private val ProviderPreviewShape = RoundedRectangle(14.dp)
 private const val PICKER_COLUMNS = 2
 private const val PICKER_MAX_HEIGHT = 0.78f
 private const val PREVIEW_ASPECT = 1.3f

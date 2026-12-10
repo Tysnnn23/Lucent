@@ -8,6 +8,8 @@ import android.appwidget.AppWidgetProviderInfo
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.os.Bundle
 import android.os.Process
 import android.util.SizeF
@@ -78,6 +80,30 @@ class AppWidgets(context: Context) {
                 )
             }
             .sortedWith(compareBy({ it.appLabel.lowercase() }, { it.label.lowercase() }))
+    }
+
+    /**
+     * The picture a widget's maker gives of it, no larger than [maxPx] either way; its app's
+     * icon when there is none, null when even that cannot be had. Slow: not for the main thread.
+     */
+    fun preview(provider: WidgetProvider, maxPx: Int): Bitmap? {
+        val dpi = context.resources.displayMetrics.densityDpi
+        val drawable = runCatching { provider.info.loadPreviewImage(context, dpi) }.getOrNull()
+            ?: runCatching { provider.info.loadIcon(context, dpi) }.getOrNull()
+            ?: return null
+        val width = drawable.intrinsicWidth.takeIf { it > 0 } ?: maxPx
+        val height = drawable.intrinsicHeight.takeIf { it > 0 } ?: maxPx
+        val scale = minOf(1f, maxPx.toFloat() / maxOf(width, height))
+        return runCatching {
+            val bitmap = Bitmap.createBitmap(
+                (width * scale).toInt().coerceAtLeast(1),
+                (height * scale).toInt().coerceAtLeast(1),
+                Bitmap.Config.ARGB_8888,
+            )
+            drawable.setBounds(0, 0, bitmap.width, bitmap.height)
+            drawable.draw(Canvas(bitmap))
+            bitmap
+        }.getOrNull()
     }
 
     /** A new id for a widget about to be placed; give it back with [release] if it is not. */

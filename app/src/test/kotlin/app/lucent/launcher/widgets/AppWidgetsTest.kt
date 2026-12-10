@@ -47,6 +47,20 @@ class AppWidgetsTest {
     private val system = shadowOf(AppWidgetManager.getInstance(context))
 
     @Test
+    fun `a widget is shown by the picture its maker gives of it, kept small`() {
+        // A widget of this very app, so that its picture can be read as a phone would read it.
+        val ours = fakeWidget(context, "Ours", 250, 110).apply {
+            provider = ComponentName(context.packageName, "fake.Ours")
+            previewImage = app.lucent.launcher.R.drawable.ic_launcher_foreground
+        }
+        system.addInstalledProvidersForProfile(Process.myUserHandle(), ours)
+        val widgets = AppWidgets(context)
+        val picture = widgets.preview(widgets.providers().first { it.key == ours.provider.flattenToString() }, 64)!!
+        assertTrue("no larger than asked", maxOf(picture.width, picture.height) <= 64)
+        assertTrue("and not shrunk to nothing", minOf(picture.width, picture.height) >= 32)
+    }
+
+    @Test
     fun `the widgets other apps offer are listed by name, with the room they ask for`() {
         system.addInstalledProvidersForProfile(Process.myUserHandle(), fakeWidget(context, "Notes", 250, 110))
         system.addInstalledProvidersForProfile(Process.myUserHandle(), fakeWidget(context, "Agenda", 110, 40))
