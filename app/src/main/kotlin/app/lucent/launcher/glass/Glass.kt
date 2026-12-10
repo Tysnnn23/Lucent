@@ -1,5 +1,6 @@
 package app.lucent.launcher.glass
 
+import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Stable
@@ -22,17 +23,17 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.BackdropEffectScope
 import com.kyant.backdrop.backdrops.LayerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.colorControls
-import com.kyant.backdrop.effects.lens
-import com.kyant.backdrop.highlight.Highlight
-import com.kyant.backdrop.highlight.HighlightStyle
+import com.kyant.backdrop.effects.runtimeShaderEffect
 import com.kyant.backdrop.shadow.Shadow
 import com.kyant.shapes.RoundedRectangularShape
 
@@ -104,9 +105,6 @@ class GlassEnvironment internal constructor(
         (settings.reduceTransparency || quality == GlassQuality.Static) && staticImage != null
     }
 
-    /** The static tier and the reduced-transparency mode skip the shaded rim from frame one. */
-    val shadedRim by derivedStateOf { !settings.reduceTransparency && quality != GlassQuality.Static }
-
     private val specs = GlassRole.entries.map { role ->
         derivedStateOf {
             // Until the static image exists the cheapest live tier stands in for it.
@@ -164,47 +162,23 @@ fun ProvideGlass(environment: GlassEnvironment, content: @Composable () -> Unit)
     CompositionLocalProvider(LocalGlass provides environment, content = content)
 }
 
-/** Caches the last highlight/shadow objects so steady-state frames allocate nothing. */
+/** Keeps what a surface draws with from one frame to the next, so steady frames allocate nothing. */
 private class GlassDecor {
-    private var highlightAlpha = Float.NaN
-    private var highlightShaded = true
-    private var highlight: Highlight? = null
+    val rim = Rim()
+    val radii = FloatArray(4)
     private var shadowAlpha = Float.NaN
     private var shadow: Shadow? = null
-
-    /**
-     * @param shaded the directional rim costs a small shader per surface; the static tier,
-     *   whose whole point is to do as little as possible, uses a plain rim instead.
-     */
-    fun highlight(alpha: Float, shaded: Boolean): Highlight {
-        val cached = highlight
-        if (cached != null && alpha == highlightAlpha && shaded == highlightShaded) return cached
-        highlightAlpha = alpha
-        highlightShaded = shaded
-        return Highlight(
-            width = 0.8f.dp,
-            blurRadius = 0.5f.dp,
-            alpha = alpha,
-            style = if (shaded) RimLight else PlainRim,
-        ).also { highlight = it }
-    }
 
     fun shadow(alpha: Float): Shadow {
         val cached = shadow
         if (cached != null && alpha == shadowAlpha) return cached
         shadowAlpha = alpha
-        return Shadow(radius = 26f.dp, color = Color.Black.copy(alpha = alpha)).also { shadow = it }
-    }
-
-    private companion object {
-        // Light from the top-left, tight falloff: reads as a specular rim rather than a border.
-        val RimLight = HighlightStyle.Default(
-            color = Color.White.copy(alpha = 0.55f),
-            angle = 45f,
-            falloff = 1.6f,
-        )
-
-        val PlainRim = HighlightStyle.Plain(color = Color.White.copy(alpha = 0.3f))
+        // Thrown a little downwards: the slab floats above the screen, lit from above.
+        return Shadow(
+            radius = 22f.dp,
+            offset = DpOffset(0f.dp, 7f.dp),
+            color = Color.Black.copy(alpha = alpha),
+        ).also { shadow = it }
     }
 }
 
@@ -248,19 +222,29 @@ fun Modifier.glass(
                 colorControls(brightness = spec.brightness, saturation = spec.saturation)
                 blur(spec.blurRadiusDp.dp.toPx())
                 if (spec.refractionHeightDp > 0f) {
-                    // The bevel may not be deeper than the tightest corner, or it tears there.
-                    val bevel = minOf(spec.refractionHeightDp.dp.toPx(), minCornerRadius())
-                    lens(
-                        refractionHeight = bevel,
-                        refractionAmount = spec.refractionAmountDp.dp.toPx(),
-                        depthEffect = true,
-                    )
+                    val radii = cornerRadii(decor.radii)
+                    // The band may not be deeper than the tightest corner, or it tears there.
+                    val bevel = minOf(spec.refractionHeightDp.dp.toPx(), radii.min(), size.minDimension / 2f)
+                    runtimeShaderEffect(LensShader.KEY, LensShader.source, LensShader.CONTENT) {
+                        setFloatUniform("size", size.width, size.height)
+                        setFloatUniform("offset", -padding, -padding)
+                        setFloatUniform("radii", radii)
+                        setFloatUniform("bevel", bevel)
+                        // A shallow band bends less: a small button is a thin lens.
+                        setFloatUniform(
+                            "bend",
+                            spec.refractionAmountDp.dp.toPx() * bevel / spec.refractionHeightDp.dp.toPx(),
+                        )
+                        setFloatUniform("spread", spec.dispersion)
+                        setFloatUniform("light", LIGHT_X, LIGHT_Y)
+                        setFloatUniform("glow", spec.edgeGlow)
+                        setFloatUniform("shade", spec.edgeShade)
+                    }
                 }
             }
         },
-        highlight = {
-            decor.highlight(environment.spec(role).highlightAlpha, shaded = environment.shadedRim)
-        },
+        // The rim is drawn with the surface, along its real outline.
+        highlight = null,
         shadow = if (castShadow) {
             { decor.shadow(environment.spec(role).shadowAlpha) }
         } else {
@@ -272,6 +256,7 @@ fun Modifier.glass(
             val l = spec.tintLuminance
             drawRect(Color(red = l, green = l, blue = l, alpha = spec.tintAlpha.coerceIn(0f, 1f)))
             drawRect(SheenBrush)
+            with(decor.rim) { draw(shape(), spec.highlightAlpha) }
         },
     )
     // Only glass that floats above the screen answers the hand. Glass inside the grid is part
@@ -280,8 +265,31 @@ fun Modifier.glass(
     return if (source == GlassSource.Content) surface.glint(environment, shape) else surface
 }
 
-private fun com.kyant.backdrop.BackdropEffectScope.minCornerRadius(): Float {
-    val rounded = shape as? RoundedRectangularShape ?: return size.minDimension / 2f
-    val corners = rounded.corners(size, layoutDirection, this)
-    return minOf(corners.topLeft, corners.topRight, corners.bottomRight, corners.bottomLeft)
+// The light comes from the top left, as it does for the rim.
+private const val LIGHT_X = -0.7071f
+private const val LIGHT_Y = -0.7071f
+
+/** The four corner radii of the surface, in pixels: top left, top right, bottom right, bottom left. */
+private fun BackdropEffectScope.cornerRadii(into: FloatArray): FloatArray {
+    when (val shape = shape) {
+        is RoundedRectangularShape -> {
+            val corners = shape.corners(size, layoutDirection, this)
+            into[0] = corners.topLeft
+            into[1] = corners.topRight
+            into[2] = corners.bottomRight
+            into[3] = corners.bottomLeft
+        }
+
+        is CornerBasedShape -> {
+            into[0] = shape.topStart.toPx(size, this)
+            into[1] = shape.topEnd.toPx(size, this)
+            into[2] = shape.bottomEnd.toPx(size, this)
+            into[3] = shape.bottomStart.toPx(size, this)
+        }
+
+        else -> into.fill(size.minDimension / 2f)
+    }
+    val most = size.minDimension / 2f
+    for (index in into.indices) into[index] = into[index].coerceIn(0f, most)
+    return into
 }

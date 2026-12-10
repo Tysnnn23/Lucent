@@ -48,6 +48,11 @@ class GlassSpecTest {
         val panel = spec(0f, role = GlassRole.Thick)
         assertTrue(panel.tintAlpha >= 0.4f)
         assertTrue(panel.blurRadiusDp >= 10f)
+        // A sheet of text is frosted more than a dock at any setting, and coloured less.
+        for (t in steps) {
+            assertTrue(spec(t, role = GlassRole.Thick).blurRadiusDp > spec(t).blurRadiusDp)
+            assertTrue(spec(t, role = GlassRole.Thick).saturation <= spec(t).saturation)
+        }
     }
 
     @Test
@@ -56,6 +61,11 @@ class GlassSpecTest {
         assertEquals(0f, spec(0.3f, GlassQuality.NoRefraction).refractionHeightDp)
         assertEquals(0f, spec(0.3f, GlassQuality.NoRefraction).refractionAmountDp)
         assertFalse(spec(0.3f, GlassQuality.NoRefraction).static)
+        // What the curved rim does to light comes and goes with it.
+        val full = spec(0.3f, GlassQuality.Full)
+        val lite = spec(0.3f, GlassQuality.NoRefraction)
+        assertTrue(full.dispersion > 0f && full.edgeGlow > 0f && full.edgeShade > 0f)
+        assertEquals(0f, lite.dispersion + lite.edgeGlow + lite.edgeShade)
     }
 
     @Test
