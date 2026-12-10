@@ -4,6 +4,7 @@ import android.app.Application
 import android.graphics.Rect
 import android.net.Uri
 import android.view.View
+import androidx.annotation.VisibleForTesting
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -418,6 +419,10 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     private fun publishHistory() {
         mutableHistoryState.value = HistoryState(history.canUndo, history.canRedo)
     }
+
+    /** The arrangement as it is, or is about to be, written to the store. */
+    @VisibleForTesting
+    internal fun arranged(): StoredLayout? = arrangement.value?.toStored()
 
     @OptIn(FlowPreview::class)
     private suspend fun persistLayout() {

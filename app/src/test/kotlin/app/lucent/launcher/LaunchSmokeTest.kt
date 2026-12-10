@@ -32,6 +32,7 @@ import app.lucent.launcher.glass.QualityMode
 import app.lucent.launcher.home.HomeItem
 import app.lucent.launcher.home.HomeViewModel
 import app.lucent.launcher.home.HomeWidget
+import app.lucent.launcher.home.LayoutCodec
 import app.lucent.launcher.home.OnboardingStep
 import app.lucent.launcher.home.StoredItem
 import app.lucent.launcher.home.StoredLayout
@@ -183,8 +184,37 @@ class LaunchSmokeTest {
 
     private fun appKey(index: Int) = "fake.app$index/.Main@${Process.myUserHandle().hashCode()}"
 
-    private fun storedLayout(): StoredLayout = runBlocking {
-        LayoutStore(ApplicationProvider.getApplicationContext()).load()!!
+    /**
+     * What the store holds once the arrangement on screen has reached it. A change is written
+     * after a pause, on another thread, so reading at once would race the write.
+     */
+    private fun storedLayout(activity: MainActivity): StoredLayout {
+        val store = LayoutStore(ApplicationProvider.getApplicationContext())
+        val expected = ViewModelProvider(activity)[HomeViewModel::class.java].arranged()?.let(LayoutCodec::encode)
+        var stored = runBlocking { store.load() }
+        var attempts = 0
+        while (stored?.let(LayoutCodec::encode) != expected && attempts < STORE_ATTEMPTS) {
+            Thread.sleep(50)
+            pump(120)
+            stored = runBlocking { store.load() }
+            attempts++
+        }
+        return stored!!
+    }
+
+    /** The same for the settings: read once what is on screen has been written. */
+    private fun storedSettings(activity: MainActivity): LucentSettings {
+        val store = SettingsStore(activity)
+        val expected = ViewModelProvider(activity)[HomeViewModel::class.java].settings.value
+        var stored = runBlocking { store.settings.first() }
+        var attempts = 0
+        while (stored != expected && attempts < STORE_ATTEMPTS) {
+            Thread.sleep(50)
+            pump(120)
+            stored = runBlocking { store.settings.first() }
+            attempts++
+        }
+        return stored
     }
 
     /**
@@ -417,7 +447,7 @@ class LaunchSmokeTest {
                 val density = activity.resources.displayMetrics.density
                 val height = activity.window.decorView.height
                 pump()
-                val start = storedLayout()
+                val start = storedLayout(activity)
                 assertEquals(appKey(4), (start.pages[0][0] as StoredItem.App).key)
                 longPress(activity, 109f * density, 420f * density)
                 pump(1000)
@@ -428,7 +458,7 @@ class LaunchSmokeTest {
                 carry(activity, from = 61f * density to row, to = 222f * density to row)
                 pump(1500)
                 capture(activity, "edit-reordered")
-                val reordered = storedLayout().pages[0].take(4)
+                val reordered = storedLayout(activity).pages[0].take(4)
                 assertEquals(
                     listOf(5, 6, 4, 7).map { StoredItem.App(appKey(it)) },
                     reordered,
@@ -438,23 +468,23 @@ class LaunchSmokeTest {
                 carry(activity, from = 346f * density to row, to = 251f * density to row)
                 pump(1500)
                 capture(activity, "edit-folder-made")
-                val folder = storedLayout().pages[0][2] as StoredItem.Folder
+                val folder = storedLayout(activity).pages[0][2] as StoredItem.Folder
                 assertEquals(listOf(appKey(4), appKey(7)), folder.keys)
 
                 // Undo, twice: the arrangement is back to where it started.
                 tap(activity, 213f * density, height - 122f * density)
                 pump(800)
-                assertEquals(reordered, storedLayout().pages[0].take(4))
+                assertEquals(reordered, storedLayout(activity).pages[0].take(4))
                 tap(activity, 213f * density, height - 122f * density)
                 pump(800)
                 // Editing stores pages as they are shown, so only the order is compared.
-                assertEquals(start.pages.flatten(), storedLayout().pages.flatten())
-                assertEquals(start.dock, storedLayout().dock)
+                assertEquals(start.pages.flatten(), storedLayout(activity).pages.flatten())
+                assertEquals(start.dock, storedLayout(activity).dock)
 
                 // Redo brings the first step back, and "Done" leaves edit mode.
                 tap(activity, 267f * density, height - 122f * density)
                 pump(800)
-                assertEquals(reordered, storedLayout().pages[0].take(4))
+                assertEquals(reordered, storedLayout(activity).pages[0].take(4))
                 val editing = capture(activity, "edit-before-done")
                 tap(activity, 363f * density, height - 122f * density)
                 pump(1500)
@@ -899,7 +929,7 @@ class LaunchSmokeTest {
                 assertTrue("the app left the home screen", !model.layout.value.holds(app.key))
                 assertEquals(setOf(app.key), model.layout.value.hidden)
                 assertTrue("it is still in the library", model.library.value.any { shelf -> app in shelf.apps })
-                assertEquals("and that is remembered", listOf(app.key), storedLayout().hidden)
+                assertEquals("and that is remembered", listOf(app.key), storedLayout(activity).hidden)
 
                 // Back closes the shelf; a large icon of a card then opens its app.
                 activity.onBackPressedDispatcher.onBackPressed()
@@ -987,9 +1017,7 @@ class LaunchSmokeTest {
                 assertFalse("gone from search", app in model.search(app.label))
                 assertFalse(app in model.apps.value)
                 assertTrue("still listed, to be brought back", app in model.allApps.value)
-                Thread.sleep(300)
-                val stored = runBlocking { SettingsStore(activity).settings.first().concealedApps }
-                assertEquals(setOf(app.key), stored)
+                assertEquals(setOf(app.key), storedSettings(activity).concealedApps)
                 capture(activity, "concealed-hidden")
 
                 // The same switch lets it back in, after the last icon.
@@ -1058,7 +1086,7 @@ class LaunchSmokeTest {
                 pump(1500)
                 assertEquals(
                     listOf(0 to "battery", 0 to "clock", 1 to "calendar"),
-                    storedLayout().widgets.map { (page, widget) ->
+                    storedLayout(activity).widgets.map { (page, widget) ->
                         page to
                             widget.id
                     },
@@ -1131,7 +1159,7 @@ class LaunchSmokeTest {
 
                 tap(activity, 363f * density, height - 122f * density)
                 pump(1500)
-                assertEquals(listOf("Clock"), storedLayout().widgets.map { (_, widget) -> widget.kind.name })
+                assertEquals(listOf("Clock"), storedLayout(activity).widgets.map { (_, widget) -> widget.kind.name })
             }
         }
     }
@@ -1205,7 +1233,7 @@ class LaunchSmokeTest {
                 assertTrue("the page changed", difference(home, done, 0, height / 2) > 0.2f)
                 assertEquals(
                     listOf("Clock", "Battery", "Calendar"),
-                    storedLayout().widgets.map { (_, widget) -> widget.kind.name },
+                    storedLayout(activity).widgets.map { (_, widget) -> widget.kind.name },
                 )
                 val first = model.layout.value.pages[0].first().key
                 tap(activity, 61f * density, 466f * density)
@@ -1503,7 +1531,7 @@ class LaunchSmokeTest {
                 // It is stored like any other widget, with the number the system knows it by.
                 tap(activity, 363f * density, height - 122f * density)
                 pump(1500)
-                val stored = storedLayout().widgets.single().second
+                val stored = storedLayout(activity).widgets.single().second
                 assertEquals(placed, stored)
             }
         }
@@ -1537,6 +1565,7 @@ class LaunchSmokeTest {
     private companion object {
         const val FRAME_MILLIS = 16L
         const val SEED_ATTEMPTS = 5
+        const val STORE_ATTEMPTS = 60
         const val SEED_SETTLE_MILLIS = 60L
         const val BAND_BLUE = 0xFF1565C0.toInt()
         const val BAND_AMBER = 0xFFFFC107.toInt()
