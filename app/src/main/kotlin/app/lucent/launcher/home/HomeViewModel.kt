@@ -72,8 +72,13 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     private val searchIndex = MutableStateFlow(AppSearch(emptyList()))
     private val installed = MutableStateFlow(emptyList<AppEntry>())
 
-    /** Every installed app, on the home screen or not, in alphabetical order. */
+    private val everyApp = MutableStateFlow(emptyList<AppEntry>())
+
+    /** Every app Lucent shows, on the home screen or not, in alphabetical order. */
     val apps: StateFlow<List<AppEntry>> = installed.asStateFlow()
+
+    /** Every installed app, those the user keeps out of sight included. */
+    val allApps: StateFlow<List<AppEntry>> = everyApp.asStateFlow()
 
     /** Offered by search before anything is typed. */
     val suggestions: StateFlow<List<AppEntry>> = combine(installed, usage.launchCounts) { apps, counts ->
@@ -130,7 +135,12 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     fun refreshApps() {
         viewModelScope.launch {
-            val apps = repository.loadApps()
+            val all = repository.loadApps()
+            // The settings may still be on their way from the disk at the very first call.
+            val concealed = (mutableSettings.value ?: store.settings.first()).concealedApps
+            // An app kept out of sight is, to everything below, an app that is not there.
+            val apps = if (concealed.isEmpty()) all else all.filterNot { it.key in concealed }
+            everyApp.value = all
             val saved = if (arrangement.value == null) layouts.load() else null
             val dock = if (arrangement.value == null && saved == null) {
                 withContext(Dispatchers.Default) { repository.defaultDock(apps) }
@@ -154,6 +164,15 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             if (arrangement.value == layout) return@launch
             arrangement.value = layout
         }
+    }
+
+    /**
+     * Keeps the app [key] out of the pages, the dock, the app library and search, or lets it
+     * back in; it then returns after the last icon, like an app just installed.
+     */
+    fun setConcealed(key: String, concealed: Boolean) {
+        update { it.copy(concealedApps = if (concealed) it.concealedApps + key else it.concealedApps - key) }
+        refreshApps()
     }
 
     /** How many columns and rows of icons a page has on this screen. */

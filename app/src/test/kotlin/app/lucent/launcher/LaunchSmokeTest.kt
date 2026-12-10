@@ -876,6 +876,60 @@ class LaunchSmokeTest {
     }
 
     @Test
+    fun `an app hidden from the settings leaves the pages, the library and search, and comes back`() {
+        seedSettings(Wallpaper.Procedural(ShaderWallpaper.Abyss))
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                deliverFramesOnTheClock()
+                val density = activity.resources.displayMetrics.density
+                val model = ViewModelProvider(activity)[HomeViewModel::class.java]
+                pump(1500)
+                val height = activity.window.decorView.height
+                // The fifth app by name: it stands on the first page.
+                val app = model.apps.value[4]
+
+                fun onHome() = model.layout.value.holds(app.key)
+
+                fun inLibrary() = model.library.value.any { shelf -> shelf.apps.any { it.key == app.key } }
+                assertTrue(onHome() && inLibrary() && app in model.search(app.label))
+
+                // Settings, then down to "Choose hidden apps".
+                longPress(activity, 109f * density, 420f * density)
+                pump(1500)
+                tap(activity, 52f * density, height - 122f * density)
+                pump(1500)
+                repeat(3) {
+                    swipeDown(activity, 204f * density, 700f * density, 200f * density)
+                    pump(900)
+                }
+                capture(activity, "concealed-panel")
+                tap(activity, 120f * density, 503f * density)
+                pump(1500)
+                capture(activity, "concealed-sheet")
+
+                // Its switch takes it out of everything Lucent shows, and that is remembered.
+                tap(activity, 352f * density, 507f * density)
+                pump(1500)
+                assertFalse("gone from the pages", onHome())
+                assertFalse("gone from the library", inLibrary())
+                assertFalse("gone from search", app in model.search(app.label))
+                assertFalse(app in model.apps.value)
+                assertTrue("still listed, to be brought back", app in model.allApps.value)
+                Thread.sleep(300)
+                val stored = runBlocking { SettingsStore(activity).settings.first().concealedApps }
+                assertEquals(setOf(app.key), stored)
+                capture(activity, "concealed-hidden")
+
+                // The same switch lets it back in, after the last icon.
+                tap(activity, 352f * density, 507f * density)
+                pump(1500)
+                assertTrue(inLibrary() && app in model.search(app.label))
+                assertEquals(app.key, model.layout.value.pages.last().last().key)
+            }
+        }
+    }
+
+    @Test
     fun `widgets stacked in one place are leafed through, and the stack is changed while arranging`() {
         seedSettings(
             Wallpaper.Procedural(ShaderWallpaper.Abyss),

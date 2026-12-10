@@ -35,6 +35,7 @@ import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -126,6 +127,7 @@ internal fun ControlPanel(
     tiltAvailable: Boolean,
     iconPacks: List<IconPackInfo>,
     onChooseWeatherPlace: () -> Unit,
+    onChooseConcealedApps: () -> Unit,
     onRunSetup: () -> Unit,
     onOpenBadgeAccess: () -> Unit,
     onSettings: ((LucentSettings) -> LucentSettings) -> Unit,
@@ -315,6 +317,24 @@ internal fun ControlPanel(
                     stringResource(R.string.weather_place_change),
                     primary = false,
                     onClick = onChooseWeatherPlace,
+                )
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                BasicText(stringResource(R.string.concealed_title), style = body)
+                val count = settings.concealedApps.size
+                BasicText(
+                    if (count == 0) {
+                        stringResource(R.string.concealed_none)
+                    } else {
+                        pluralStringResource(R.plurals.concealed_count, count, count)
+                    },
+                    style = caption,
+                )
+                LucentButton(
+                    stringResource(R.string.concealed_choose),
+                    primary = false,
+                    onClick = onChooseConcealedApps,
                 )
             }
 

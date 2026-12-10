@@ -92,6 +92,14 @@
     <string name="weather_place_current">Ville affichée : %1$s.</string>
     <string name="weather_place_none">Aucune ville nommée « %1$s » n\'a été trouvée.</string>
     <string name="weather_place_unset">Aucune ville choisie</string>
+    <string name="concealed_title">Apps masquées</string>
+    <string name="concealed_none">Aucune app masquée</string>
+    <plurals name="concealed_count">
+        <item quantity="one">%1$d app masquée</item>
+        <item quantity="other">%1$d apps masquées</item>
+    </plurals>
+    <string name="concealed_choose">Choisir les apps masquées</string>
+    <string name="concealed_body">Une app masquée quitte les pages, la bibliothèque d\'apps et la recherche. Elle reste installée et s\'ouvre encore depuis les réglages du système : c\'est du rangement, pas un verrou.</string>
     <string name="weather_place_change">Choisir une ville</string>
     <string name="weather_searching">Recherche…</string>
     <string name="weather_search_failed">La recherche n\'a pas abouti. Vérifiez la connexion.</string>

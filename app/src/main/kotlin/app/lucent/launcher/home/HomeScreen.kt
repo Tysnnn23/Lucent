@@ -196,6 +196,7 @@ fun HomeScreen(
     // The widget the next pick is stacked on; null when it gets a place of its own.
     var stackOnto by rememberSaveable { mutableStateOf<String?>(null) }
     val places = rememberSpringValue(0f)
+    val concealer = rememberSpringValue(0f)
     val stressOffset = rememberSpringValue(0f)
     var cardLaunch by remember { mutableStateOf<CardLaunch?>(null) }
     // Coming back: the icons land in a wave that starts where the app was opened from.
@@ -223,6 +224,7 @@ fun HomeScreen(
     val sheetVisible by remember { derivedStateOf { sheet.value > 0.002f || sheet.target > 0f } }
     val pickerVisible by remember { derivedStateOf { picker.value > 0.002f || picker.target > 0f } }
     val placesVisible by remember { derivedStateOf { places.value > 0.002f || places.target > 0f } }
+    val concealerVisible by remember { derivedStateOf { concealer.value > 0.002f || concealer.target > 0f } }
     val weather by viewModel.weather.collectAsStateWithLifecycle()
     // What other apps offer is read when the picker opens: apps come and go.
     var widgetProviders by remember { mutableStateOf(emptyList<WidgetProvider>()) }
@@ -353,6 +355,7 @@ fun HomeScreen(
     val closeSheet = { if (sheet.target > 0f) sheet.animateTo(0f, LucentSprings.snappy()) }
     val closePicker = { if (picker.target > 0f) picker.animateTo(0f, LucentSprings.snappy()) }
     val closePlaces = { if (places.target > 0f) places.animateTo(0f, LucentSprings.snappy()) }
+    val closeConcealer = { if (concealer.target > 0f) concealer.animateTo(0f, LucentSprings.snappy()) }
     val openPanel = { panel.animateTo(1f) }
     val startEditing = {
         if (!session.editing) {
@@ -423,6 +426,8 @@ fun HomeScreen(
 
             places.target > 0f -> closePlaces()
 
+            concealer.target > 0f -> closeConcealer()
+
             panel.target > 0f -> closePanel()
 
             picker.target > 0f -> closePicker()
@@ -442,6 +447,7 @@ fun HomeScreen(
         homePresses.collect {
             val somethingOpen = panel.target > 0f ||
                 places.target > 0f ||
+                concealer.target > 0f ||
                 folder.target > 0f ||
                 search.target > 0f ||
                 menu.target > 0f ||
@@ -450,6 +456,7 @@ fun HomeScreen(
             if (somethingOpen) {
                 closePanel()
                 closePlaces()
+                closeConcealer()
                 closePicker()
                 closeSheet()
                 closeFolder()
@@ -800,7 +807,7 @@ fun HomeScreen(
                         .editGestures(
                             enabled =
                                 !panelVisible && !searchVisible && !promptVisible && !sheetVisible && !pickerVisible &&
-                                    !placesVisible,
+                                    !placesVisible && !concealerVisible,
                             host = host,
                         ),
                 ) {
@@ -1118,6 +1125,10 @@ fun HomeScreen(
                             closePanel()
                             places.animateTo(1f)
                         },
+                        onChooseConcealedApps = {
+                            closePanel()
+                            concealer.animateTo(1f)
+                        },
                         onRunSetup = {
                             closePanel()
                             stopEditing()
@@ -1147,6 +1158,21 @@ fun HomeScreen(
                             closePlaces()
                         },
                         onDismiss = closePlaces,
+                    )
+                }
+
+                if (concealerVisible) {
+                    val everyApp by viewModel.allApps.collectAsStateWithLifecycle()
+                    ConcealedAppsSheet(
+                        progress = concealer,
+                        apps = everyApp,
+                        concealed = settings.concealedApps,
+                        onToggle = { app, concealed ->
+                            // What was being arranged may hold the app; that ends first.
+                            stopEditing()
+                            viewModel.setConcealed(app.key, concealed)
+                        },
+                        onDismiss = closeConcealer,
                     )
                 }
 

@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import app.lucent.launcher.glass.GlassSettings
 import app.lucent.launcher.glass.QualityMode
@@ -31,6 +32,8 @@ data class LucentSettings(
     val weatherPlace: WeatherPlace? = null,
     /** Counts of waiting notifications on icons; needs an access only the user can give. */
     val showBadges: Boolean = false,
+    /** Apps kept out of the pages, the app library and search, by key. They stay installed. */
+    val concealedApps: Set<String> = emptySet(),
     /** A diagnostic overlay; off unless asked for. */
     val showFrameMeter: Boolean = false,
     /** The first-run setup was gone through, or skipped; it is shown again only when asked for. */
@@ -102,6 +105,7 @@ class SettingsStore(context: Context) {
             ),
             weatherPlace = WeatherPlace.decode(prefs[Keys.WEATHER_PLACE]),
             showBadges = prefs[Keys.SHOW_BADGES] ?: false,
+            concealedApps = prefs[Keys.CONCEALED_APPS].orEmpty(),
             showFrameMeter = prefs[Keys.SHOW_FRAME_METER] ?: false,
             onboardingDone = prefs[Keys.ONBOARDING_DONE] ?: false,
         )
@@ -125,6 +129,7 @@ class SettingsStore(context: Context) {
             prefs[Keys.TILT_REFLECTIONS] = settings.motion.tiltReflections
             prefs[Keys.WEATHER_PLACE] = settings.weatherPlace?.encode().orEmpty()
             prefs[Keys.SHOW_BADGES] = settings.showBadges
+            prefs[Keys.CONCEALED_APPS] = settings.concealedApps
             prefs[Keys.SHOW_FRAME_METER] = settings.showFrameMeter
             prefs[Keys.ONBOARDING_DONE] = settings.onboardingDone
         }
@@ -148,5 +153,6 @@ class SettingsStore(context: Context) {
         val SHOW_BADGES = booleanPreferencesKey("notification_badges")
         val SHOW_FRAME_METER = booleanPreferencesKey("frame_meter")
         val ONBOARDING_DONE = booleanPreferencesKey("onboarding_done")
+        val CONCEALED_APPS = stringSetPreferencesKey("concealed_apps")
     }
 }
