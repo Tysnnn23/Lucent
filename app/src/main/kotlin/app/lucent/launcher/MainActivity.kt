@@ -44,7 +44,14 @@ class MainActivity : ComponentActivity() {
     private var roleRequestedAt = 0L
 
     /** A widget of another app on its way to the page: bound, perhaps being set up. */
-    private class PendingWidget(val id: Int, val provider: WidgetProvider, val page: Int, val size: WidgetSize)
+    private class PendingWidget(
+        val id: Int,
+        val provider: WidgetProvider,
+        val page: Int,
+        val size: WidgetSize,
+        // The widget it is stacked on, or null for a place of its own.
+        val onto: String?,
+    )
 
     private var pendingWidget: PendingWidget? = null
 
@@ -122,9 +129,9 @@ class MainActivity : ComponentActivity() {
      * that app's widgets, and the widget may have a set-up screen of its own; it lands on the
      * page only once both have said yes, and its number is given back otherwise.
      */
-    private fun addAppWidget(provider: WidgetProvider, page: Int, size: WidgetSize) {
+    private fun addAppWidget(provider: WidgetProvider, page: Int, size: WidgetSize, onto: String?) {
         val widgets = viewModel.appWidgets
-        val pending = PendingWidget(widgets.allocate(), provider, page, size)
+        val pending = PendingWidget(widgets.allocate(), provider, page, size, onto)
         pendingWidget = pending
         when (widgets.bind(pending.id, provider)) {
             BindOutcome.Bound -> setUpOrPlace(pending)
@@ -144,7 +151,11 @@ class MainActivity : ComponentActivity() {
 
     private fun placeWidget(pending: PendingWidget) {
         pendingWidget = null
-        val placed = viewModel.addAppWidget(pending.page, pending.size, pending.id, pending.provider.key)
+        val placed = if (pending.onto != null) {
+            viewModel.stackAppWidget(pending.onto, pending.id, pending.provider.key)
+        } else {
+            viewModel.addAppWidget(pending.page, pending.size, pending.id, pending.provider.key)
+        }
         if (!placed) viewModel.appWidgets.release(pending.id)
     }
 

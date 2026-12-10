@@ -94,6 +94,77 @@ class WidgetsTest {
     }
 
     @Test
+    fun `stacked widgets share one place, whatever their number`() {
+        val alone = HomeLayout(dock = emptyList(), pages = listOf(items.take(16)))
+            .addWidget(0, widget("a", WidgetSize.Small), shape)!!
+            .addWidget(0, widget("b", WidgetSize.Medium, WidgetKind.Calendar), shape)!!
+        val icons = alone.pages
+
+        // The newcomer goes behind, at the size of the place it joins; no icon moves for it.
+        val two = alone.stackWidget("a", widget("c", WidgetSize.Large, WidgetKind.Battery))!!
+        val band = two.widgetsOn(0)
+        assertEquals(listOf("a", "c", "b"), band.map { it.id })
+        assertEquals(listOf(WidgetSize.Small, WidgetSize.Small, WidgetSize.Medium), band.map { it.size })
+        assertEquals(listOf("a", "b"), WidgetBand.fronts(band).map { it.id })
+        assertEquals(listOf("a", "c"), WidgetBand.stackOf(band, band[0]).map { it.id })
+        assertEquals(listOf("a", "c"), WidgetBand.stackOf(band, band[1]).map { it.id })
+        assertEquals(listOf("b"), WidgetBand.stackOf(band, band[2]).map { it.id })
+        assertEquals(WidgetBand.lines(alone.widgetsOn(0)).map { it.rows }, WidgetBand.lines(band).map { it.rows })
+        assertEquals(icons, two.pages)
+
+        // Stacking on any widget of a stack adds to that stack, after its last one.
+        val three = two.stackWidget("c", widget("d", WidgetSize.Small, WidgetKind.Weather))!!
+        assertEquals(listOf("a", "c", "d", "b"), three.widgetsOn(0).map { it.id })
+        assertEquals(1, three.widgetsOn(0).filter { it.id != "b" }.map { it.stack }.distinct().size)
+        assertNull(alone.stackWidget("nobody", widget("x", WidgetSize.Small)))
+
+        // A stack holds only so many.
+        var full = alone
+        repeat(WidgetBand.MAX_STACK - 1) { full = full.stackWidget("a", widget("n$it", WidgetSize.Small))!! }
+        assertNull(full.stackWidget("a", widget("x", WidgetSize.Small)))
+    }
+
+    @Test
+    fun `a stack changes size as one, and a stack of one is a widget on its own again`() {
+        val layout = HomeLayout(dock = emptyList(), pages = listOf(items.take(16)))
+            .addWidget(0, widget("a", WidgetSize.Small), shape)!!
+            .stackWidget("a", widget("b", WidgetSize.Small, WidgetKind.Battery))!!
+            .stackWidget("a", widget("c", WidgetSize.Small, WidgetKind.Calendar))!!
+
+        val grown = layout.resizeWidget("b", WidgetSize.Large, shape)!!
+        assertEquals(List(3) { WidgetSize.Large }, grown.widgetsOn(0).map { it.size })
+        assertEquals("one place, four rows", 4, WidgetBand.rows(grown.widgetsOn(0), shape.rows))
+
+        // Removing the one in front leaves the next in its place.
+        val two = grown.removeWidget("a")
+        assertEquals(listOf("b", "c"), two.widgetsOn(0).map { it.id })
+        assertTrue(two.widgetsOn(0).all { it.stack.isNotEmpty() })
+        assertEquals(listOf("b"), WidgetBand.fronts(two.widgetsOn(0)).map { it.id })
+
+        val one = two.removeWidget("c")
+        assertEquals(listOf(widget("b", WidgetSize.Large, WidgetKind.Battery)), one.widgetsOn(0))
+    }
+
+    @Test
+    fun `stacks survive being stored`() {
+        val theirs = HomeWidget("w", WidgetKind.App, WidgetSize.Small, appWidgetId = 42, provider = "pkg/pkg.Notes")
+        val layout = HomeLayout(dock = emptyList(), pages = listOf(items.take(4)))
+            .addWidget(0, widget("a", WidgetSize.Small), shape)!!
+            .stackWidget("a", theirs)!!
+            .stackWidget("a", widget("c", WidgetSize.Small, WidgetKind.Weather))!!
+            .addWidget(0, widget("d", WidgetSize.Small, WidgetKind.Battery), shape)!!
+        val text = LayoutCodec.encode(layout.toStored())
+        assertEquals(layout, reconcile(LayoutCodec.decode(text)!!, apps.take(4)))
+        assertTrue("a widget on its own is written as before", text.contains("widget\t0\td\tBattery\tSmall\n"))
+
+        // The stack is the last field; a line without it is a widget on its own.
+        val old = LayoutCodec.decode(
+            "lucent-layout\t1\ndock\npage\napp\tk\nwidget\t0\tw\tApp\tSmall\t42\tpkg/pkg.Notes\n",
+        )!!
+        assertEquals(listOf(0 to theirs), old.widgets)
+    }
+
+    @Test
     fun `a page with only widgets is not an empty page, and widgets follow their page`() {
         val layout = HomeLayout(
             dock = emptyList(),

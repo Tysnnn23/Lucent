@@ -162,15 +162,37 @@ fun HomeLayout.addWidget(page: Int, widget: HomeWidget, shape: PageShape): HomeL
 /** The layout without the widget [id]; the icons below it move up. */
 fun HomeLayout.removeWidget(id: String): HomeLayout {
     val (page, widget) = findWidget(id) ?: return this
-    val band = widgetsOn(page) - widget
+    val rest = widgetsOn(page) - widget
+    // A stack left with one widget is a widget on its own again.
+    val band = rest.mapIndexed { index, other ->
+        val alone = rest.getOrNull(index - 1)?.stack != other.stack && rest.getOrNull(index + 1)?.stack != other.stack
+        if (alone && other.stack.isNotEmpty()) other.copy(stack = "") else other
+    }
     return copy(bands = if (band.isEmpty()) bands - page else bands + (page to band))
+}
+
+/**
+ * Puts [widget] in the place of the widget [onto], behind it and whatever is stacked there
+ * already; it takes that place's size. Null when [onto] is gone or its stack is full.
+ */
+fun HomeLayout.stackWidget(onto: String, widget: HomeWidget): HomeLayout? {
+    val (page, target) = findWidget(onto) ?: return null
+    val band = widgetsOn(page)
+    val members = WidgetBand.stackOf(band, target)
+    if (members.size >= WidgetBand.MAX_STACK) return null
+    val stack = target.stack.ifEmpty { "s${target.id}" }
+    val stacked = band.map { if (it.id == onto) it.copy(stack = stack) else it }.toMutableList()
+    stacked.add(band.indexOf(members.last()) + 1, widget.copy(size = target.size, stack = stack))
+    return copy(bands = bands + (page to stacked))
 }
 
 /** Gives the widget [id] another size. Null when its page has no room for that size. */
 fun HomeLayout.resizeWidget(id: String, size: WidgetSize, shape: PageShape): HomeLayout? {
     val (page, widget) = findWidget(id) ?: return null
     if (widget.size == size) return this
-    val band = widgetsOn(page).map { if (it.id == id) it.copy(size = size) else it }
+    // Everything stacked in the same place changes size with it.
+    val together = WidgetBand.stackOf(widgetsOn(page), widget).map { it.id }.toSet()
+    val band = widgetsOn(page).map { if (it.id in together) it.copy(size = size) else it }
     if (!WidgetBand.fits(band, shape.rows)) return null
     return copy(bands = bands + (page to band)).fitted(shape)
 }

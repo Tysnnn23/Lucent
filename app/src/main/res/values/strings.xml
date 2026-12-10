@@ -71,6 +71,8 @@
     <string name="widget_battery_level">On battery</string>
     <string name="widget_add">Add a widget</string>
     <string name="widget_add_title">Widgets</string>
+    <string name="widget_stack_add">Stack another widget here</string>
+    <string name="widget_stack_title">Add to the stack</string>
     <string name="widget_no_room">This page has no room left for a widget.</string>
     <string name="weather_clear">Clear</string>
     <string name="weather_partly_cloudy">Partly cloudy</string>

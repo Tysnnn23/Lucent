@@ -101,7 +101,12 @@ object LayoutCodec {
         layout.hidden.forEach { appendLine("hidden\t$it") }
         layout.widgets.forEach { (page, widget) ->
             val own = "widget\t$page\t${widget.id}\t${widget.kind.name}\t${widget.size.name}"
-            appendLine(if (widget.kind == WidgetKind.App) "$own\t${widget.appWidgetId}\t${widget.provider}" else own)
+            if (widget.kind != WidgetKind.App && widget.stack.isEmpty()) {
+                appendLine(own)
+            } else {
+                // The longer form: the system's number, the provider ("-" for none), the stack.
+                appendLine("$own\t${widget.appWidgetId}\t${widget.provider.ifEmpty { "-" }}\t${widget.stack}")
+            }
         }
     }
 
@@ -153,11 +158,12 @@ object LayoutCodec {
         val id = fields.getOrNull(2)?.takeIf { it.isNotEmpty() } ?: return null
         val kind = WidgetKind.entries.firstOrNull { it.name == fields.getOrNull(3) } ?: return null
         val size = WidgetSize.entries.firstOrNull { it.name == fields.getOrNull(4) } ?: return null
-        if (kind != WidgetKind.App) return page to HomeWidget(id, kind, size)
+        val stack = fields.getOrNull(7).orEmpty()
+        if (kind != WidgetKind.App) return page to HomeWidget(id, kind, size, stack = stack)
         // Another app's widget is nothing without the number the system knows it by.
         val appWidgetId = fields.getOrNull(5)?.toIntOrNull() ?: return null
-        val provider = fields.getOrNull(6)?.takeIf { it.isNotEmpty() } ?: return null
-        return page to HomeWidget(id, kind, size, appWidgetId, provider)
+        val provider = fields.getOrNull(6)?.takeIf { it.isNotEmpty() && it != "-" } ?: return null
+        return page to HomeWidget(id, kind, size, appWidgetId, provider, stack)
     }
 
     private fun escape(text: String) = text.replace("\\", "\\\\").replace("\t", "\\t").replace("\n", "\\n")

@@ -214,6 +214,20 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     fun addAppWidget(page: Int, size: WidgetSize, appWidgetId: Int, provider: String): Boolean =
         place(page, HomeWidget(newWidgetId(), WidgetKind.App, size, appWidgetId, provider))
 
+    /** Stacks a widget of [kind] in the place of the widget [onto]; false when that stack is full. */
+    fun stackWidget(onto: String, kind: WidgetKind): Boolean =
+        stack(onto, HomeWidget(newWidgetId(), kind, WidgetSize.Small))
+
+    /** Stacks another app's widget, already bound as [appWidgetId], in the place of [onto]. */
+    fun stackAppWidget(onto: String, appWidgetId: Int, provider: String): Boolean =
+        stack(onto, HomeWidget(newWidgetId(), WidgetKind.App, WidgetSize.Small, appWidgetId, provider))
+
+    private fun stack(onto: String, widget: HomeWidget): Boolean {
+        val stacked = layout.value.stackWidget(onto, widget) ?: return false
+        commitLayout(stacked)
+        return true
+    }
+
     private fun newWidgetId() = "w${System.currentTimeMillis().toString(36)}${folderCounter++}"
 
     private fun place(page: Int, widget: HomeWidget): Boolean {

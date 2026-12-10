@@ -154,7 +154,7 @@ fun HomeScreen(
     onOpenBattery: () -> Unit,
     onOpenStartup: () -> Unit,
     onOpenBadgeAccess: () -> Unit,
-    onAddAppWidget: (WidgetProvider, Int, WidgetSize) -> Unit,
+    onAddAppWidget: (WidgetProvider, Int, WidgetSize, String?) -> Unit,
 ) {
     // Stored settings load in a few milliseconds; until then the window stays black rather
     // than showing glass with the wrong look.
@@ -193,6 +193,8 @@ fun HomeScreen(
     val edit = rememberSpringValue(0f)
     val sheet = rememberSpringValue(0f)
     val picker = rememberSpringValue(0f)
+    // The widget the next pick is stacked on; null when it gets a place of its own.
+    var stackOnto by rememberSaveable { mutableStateOf<String?>(null) }
     val places = rememberSpringValue(0f)
     val stressOffset = rememberSpringValue(0f)
     var cardLaunch by remember { mutableStateOf<CardLaunch?>(null) }
@@ -907,7 +909,7 @@ fun HomeScreen(
                                 )
                                 if (widgets.isNotEmpty()) {
                                     WidgetBandView(
-                                        lines = remember(widgets) { WidgetBand.lines(widgets) },
+                                        widgets = widgets,
                                         height = with(density) { pageGrid.inset.toDp() },
                                         // The panes line up with the outer edges of the icons below.
                                         edge = PageSidePadding +
@@ -920,6 +922,11 @@ fun HomeScreen(
                                             viewModel.removeWidget(it.id)
                                         },
                                         onResize = { widget, size -> viewModel.resizeWidget(widget.id, size) },
+                                        onStack = { front ->
+                                            haptics.tap()
+                                            stackOnto = front.id
+                                            picker.animateTo(1f)
+                                        },
                                         onTap = { widget ->
                                             if (widget.kind == WidgetKind.Weather) {
                                                 haptics.tap()
@@ -966,7 +973,10 @@ fun HomeScreen(
                                         canUndo = historyState.canUndo,
                                         canRedo = historyState.canRedo,
                                         onSettings = openPanel,
-                                        onAddWidget = { picker.animateTo(1f) },
+                                        onAddWidget = {
+                                            stackOnto = null
+                                            picker.animateTo(1f)
+                                        },
                                         onUndo = {
                                             haptics.tick()
                                             viewModel.undo()
@@ -1141,20 +1151,34 @@ fun HomeScreen(
                 }
 
                 if (pickerVisible) {
+                    val onto = stackOnto
                     WidgetPicker(
                         progress = picker,
                         kinds = HouseWidgets,
                         providers = widgetProviders,
                         // A probe of the smallest size: if that does not fit, nothing does.
-                        hasRoom = WidgetBand.fits(
+                        // A stack takes no more room than the widget it grows from.
+                        hasRoom = onto != null || WidgetBand.fits(
                             shown.widgetsOn(page) + HomeWidget("?", WidgetKind.Clock, WidgetSize.Small),
                             rows,
                         ),
+                        stacking = onto != null,
                         onPick = { kind ->
-                            if (viewModel.addWidget(page, kind, WidgetSize.Small)) haptics.confirm()
+                            val added = if (onto != null) {
+                                viewModel.stackWidget(onto, kind)
+                            } else {
+                                viewModel.addWidget(page, kind, WidgetSize.Small)
+                            }
+                            if (added) haptics.confirm()
                             closePicker()
                         },
                         onPickProvider = { provider ->
+                            if (onto != null) {
+                                // It takes the size of the place it is stacked in.
+                                onAddAppWidget(provider, page, WidgetSize.Small, onto)
+                                closePicker()
+                                return@WidgetPicker
+                            }
                             val wanted = WidgetSize.fitting(
                                 provider.minWidthDp,
                                 provider.minHeightDp,
@@ -1164,7 +1188,7 @@ fun HomeScreen(
                             // The system may still have a question for the user, and the widget
                             // a screen of its own: the activity sees it through.
                             WidgetBand.sizeFor(shown.widgetsOn(page), wanted, rows)?.let { size ->
-                                onAddAppWidget(provider, page, size)
+                                onAddAppWidget(provider, page, size, null)
                             }
                             closePicker()
                         },

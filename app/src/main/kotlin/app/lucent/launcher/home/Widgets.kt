@@ -50,6 +50,8 @@ enum class WidgetKind(val answersTaps: Boolean = false) {
  *
  * @param appWidgetId for another app's widget, the number the system knows it by; 0 otherwise.
  * @param provider for another app's widget, which widget of which app it is.
+ * @param stack the stack it belongs to: widgets next to each other with the same stack share
+ *   one place on the page and are leafed through. Empty for a widget on its own.
  */
 data class HomeWidget(
     val id: String,
@@ -57,6 +59,7 @@ data class HomeWidget(
     val size: WidgetSize,
     val appWidgetId: Int = 0,
     val provider: String = "",
+    val stack: String = "",
 ) {
     val key: String get() = "widget:$id"
 }
@@ -79,11 +82,30 @@ data class WidgetLine(val widgets: List<HomeWidget>, val rows: Int)
  * to itself, small ones pair up. Pure arithmetic on rows; the screen turns rows into pixels.
  */
 object WidgetBand {
-    /** Lays [widgets] out in lines, in order. */
+    /** How many widgets one stack holds at most. */
+    const val MAX_STACK = 6
+
+    /** The widget on top of each place: every lone widget, and the first of every stack. */
+    fun fronts(widgets: List<HomeWidget>): List<HomeWidget> = widgets.filterIndexed { index, widget ->
+        widget.stack.isEmpty() || index == 0 || widgets[index - 1].stack != widget.stack
+    }
+
+    /** Everything that shares [member]'s place, in order: itself alone, or its whole stack. */
+    fun stackOf(widgets: List<HomeWidget>, member: HomeWidget): List<HomeWidget> {
+        val at = widgets.indexOf(member)
+        if (at < 0 || member.stack.isEmpty()) return listOf(member)
+        var from = at
+        while (from > 0 && widgets[from - 1].stack == member.stack) from--
+        var to = at
+        while (to < widgets.lastIndex && widgets[to + 1].stack == member.stack) to++
+        return widgets.subList(from, to + 1)
+    }
+
+    /** Lays [widgets] out in lines, in order; a stack takes the place of one widget. */
     fun lines(widgets: List<HomeWidget>): List<WidgetLine> {
         val lines = ArrayList<WidgetLine>()
         var pending: HomeWidget? = null
-        for (widget in widgets) {
+        for (widget in fronts(widgets)) {
             if (!widget.size.halfWidth) {
                 // A small widget waiting for a partner keeps its line; the wide one follows it.
                 pending?.let { lines += WidgetLine(listOf(it), it.size.rows) }

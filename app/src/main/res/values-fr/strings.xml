@@ -69,6 +69,8 @@
     <string name="widget_battery_level">Sur batterie</string>
     <string name="widget_add">Ajouter un widget</string>
     <string name="widget_add_title">Widgets</string>
+    <string name="widget_stack_add">Empiler un autre widget ici</string>
+    <string name="widget_stack_title">Ajouter à la pile</string>
     <string name="widget_no_room">Cette page n\'a plus de place pour un widget.</string>
     <string name="weather_clear">Dégagé</string>
     <string name="weather_partly_cloudy">Éclaircies</string>

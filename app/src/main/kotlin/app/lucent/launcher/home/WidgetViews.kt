@@ -29,15 +29,20 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -70,9 +75,11 @@ import app.lucent.launcher.glass.GlassRole
 import app.lucent.launcher.glass.GlassSource
 import app.lucent.launcher.glass.LocalGlass
 import app.lucent.launcher.glass.glass
+import app.lucent.launcher.motion.LucentSprings
 import app.lucent.launcher.motion.SpringValue
 import app.lucent.launcher.motion.pressable
 import app.lucent.launcher.motion.rememberHaptics
+import app.lucent.launcher.motion.rememberSpringValue
 import app.lucent.launcher.ui.Inter
 import app.lucent.launcher.ui.LocalLucentColors
 import app.lucent.launcher.ui.LucentType
@@ -86,6 +93,8 @@ import java.time.format.TextStyle as DateTextStyle
 import java.time.temporal.WeekFields
 import java.util.Locale
 import kotlin.math.cos
+import kotlin.math.floor
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlinx.coroutines.delay
 
@@ -125,7 +134,7 @@ internal fun widgetName(kind: WidgetKind): String = stringResource(
  */
 @Composable
 internal fun WidgetBandView(
-    lines: List<WidgetLine>,
+    widgets: List<HomeWidget>,
     height: Dp,
     edge: Dp,
     rowHeight: Dp,
@@ -133,15 +142,18 @@ internal fun WidgetBandView(
     edit: () -> Float,
     onRemove: (HomeWidget) -> Unit,
     onResize: (HomeWidget, WidgetSize) -> Boolean,
+    onStack: (HomeWidget) -> Unit,
     onTap: (HomeWidget) -> Unit,
 ) {
+    val lines = remember(widgets) { WidgetBand.lines(widgets) }
     Column(Modifier.fillMaxWidth().height(height).padding(horizontal = (edge - WidgetGap).coerceAtLeast(0.dp))) {
         lines.forEach { line ->
             Row(Modifier.fillMaxWidth().weight(line.rows.toFloat())) {
-                line.widgets.forEach { widget ->
-                    key(widget.id) {
+                line.widgets.forEach { front ->
+                    key(front.id) {
                         Box(Modifier.weight(1f).fillMaxHeight().padding(WidgetGap)) {
-                            WidgetCard(widget, rowHeight, editing, edit, onRemove, onResize, onTap)
+                            val members = remember(widgets, front) { WidgetBand.stackOf(widgets, front) }
+                            WidgetCard(members, rowHeight, editing, edit, onRemove, onResize, onStack, onTap)
                         }
                     }
                 }
@@ -152,49 +164,136 @@ internal fun WidgetBandView(
     }
 }
 
-/** One widget: a pane of glass with its content, and in edit mode the marks to change it. */
+/**
+ * One place in the band: a pane of glass with a widget in it, or a stack of them leafed through
+ * with the finger, and in edit mode the marks to change it.
+ *
+ * @param members what stands here, in order; one widget, or a whole stack.
+ */
 @Composable
 private fun WidgetCard(
-    widget: HomeWidget,
+    members: List<HomeWidget>,
     rowHeight: Dp,
     editing: Boolean,
     edit: () -> Float,
     onRemove: (HomeWidget) -> Unit,
     onResize: (HomeWidget, WidgetSize) -> Boolean,
+    onStack: (HomeWidget) -> Unit,
     onTap: (HomeWidget) -> Unit,
 ) {
-    val name = widgetName(widget.kind)
+    val last = members.lastIndex
+    val size = members[0].size
+    val haptics = rememberHaptics()
+    val position = rememberSpringValue(0f)
+    // Both change only when a widget takes over from its neighbour, not with every frame.
+    val lowest by remember(last) { derivedStateOf { floor(position.value).toInt().coerceIn(0, last) } }
+    val nearest by remember(last) { derivedStateOf { position.value.roundToInt().coerceIn(0, last) } }
+    val inView = members[nearest]
+
+    var known by remember { mutableIntStateOf(members.size) }
+    LaunchedEffect(members.size) {
+        when {
+            // A widget just stacked here is shown at once: it is what the user asked for.
+            members.size > known -> position.animateTo(last.toFloat(), LucentSprings.snappy())
+
+            position.target > last -> position.snapTo(last.toFloat())
+        }
+        known = members.size
+    }
+
+    val name = widgetName(inView.kind)
     Box(Modifier.fillMaxSize()) {
         Box(
             Modifier
                 .fillMaxSize()
-                .semantics { contentDescription = name }
-                // Only a widget with something to do on a tap answers one.
-                .then(
-                    if (widget.kind.answersTaps && !editing) {
-                        Modifier.pressable(pressedScale = 0.97f) { onTap(widget) }
-                    } else {
-                        Modifier
-                    },
-                )
-                .glass(shape = { WidgetShape }, source = GlassSource.Wallpaper, castShadow = false),
+                .then(if (last > 0) Modifier.leafing(position, members.size) { haptics.tick() } else Modifier),
         ) {
-            val ink = if (LocalGlass.current.prefersLightContent(GlassRole.Regular)) Color.White else InkDark
-            if (widget.kind ==
-                WidgetKind.App
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .semantics { contentDescription = name }
+                    // Only a widget with something to do on a tap answers one.
+                    .then(
+                        if (inView.kind.answersTaps && !editing) {
+                            Modifier.pressable(pressedScale = 0.97f) { onTap(inView) }
+                        } else {
+                            Modifier
+                        },
+                    )
+                    .glass(shape = { WidgetShape }, source = GlassSource.Wallpaper, castShadow = false),
             ) {
-                AppWidgetPane(widget, ink)
-            } else {
-                WidgetContent(widget.kind, widget.size, ink)
+                val ink = if (LocalGlass.current.prefersLightContent(GlassRole.Regular)) Color.White else InkDark
+                if (last == 0) {
+                    WidgetFace(inView, size, ink)
+                } else {
+                    // One pane of glass stays put; what is written on it slides past.
+                    Box(Modifier.fillMaxSize().clip(WidgetShape).stackDots(position, members.size, ink)) {
+                        for (index in lowest..(lowest + 1).coerceAtMost(last)) {
+                            val member = members[index]
+                            key(member.id) {
+                                Box(
+                                    Modifier.fillMaxSize().graphicsLayer {
+                                        translationY = (index - position.value) * this.size.height
+                                    },
+                                ) {
+                                    WidgetFace(member, size, ink)
+                                }
+                            }
+                        }
+                    }
+                }
             }
+            // While arranging, a tap on a widget is not a tap on the empty page behind it.
+            if (editing) Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { } })
         }
         if (editing) {
-            // While arranging, a tap on a widget is not a tap on the empty page behind it.
-            Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { } })
-            RemoveMark(name, edit, onClick = { onRemove(widget) })
-            ResizeCorner(widget, rowHeight, edit, onResize, Modifier.align(Alignment.BottomEnd))
+            RemoveMark(name, edit, onClick = { onRemove(inView) })
+            if (members.size < WidgetBand.MAX_STACK) {
+                StackMark(edit, Modifier.align(Alignment.TopEnd), onClick = { onStack(members[0]) })
+            }
+            ResizeCorner(inView, rowHeight, edit, onResize, Modifier.align(Alignment.BottomEnd))
         }
     }
+}
+
+/** What a widget shows on its pane, at [size]. */
+@Composable
+private fun WidgetFace(widget: HomeWidget, size: WidgetSize, ink: Color) {
+    if (widget.kind == WidgetKind.App) AppWidgetPane(widget, ink) else WidgetContent(widget.kind, size, ink)
+}
+
+/** The mark that stacks another widget in the same place. */
+@Composable
+private fun StackMark(edit: () -> Float, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val description = stringResource(R.string.widget_stack_add)
+    Box(
+        modifier
+            // Kept within the widget's width: the neighbour's own marks are just past the edge.
+            .offset(y = (-6).dp)
+            .graphicsLayer { alpha = edit().coerceIn(0f, 1f) }
+            .semantics { contentDescription = description }
+            .pressable(pressedScale = 0.85f, onClick = onClick)
+            .size(RemoveSize)
+            .drawBehind {
+                drawCircle(Color(0xE6525258))
+                val arm = this.size.width * 0.24f
+                val stroke = 2.dp.toPx()
+                drawLine(
+                    Color.White,
+                    Offset(center.x - arm, center.y),
+                    Offset(center.x + arm, center.y),
+                    stroke,
+                    StrokeCap.Round,
+                )
+                drawLine(
+                    Color.White,
+                    Offset(center.x, center.y - arm),
+                    Offset(center.x, center.y + arm),
+                    stroke,
+                    StrokeCap.Round,
+                )
+            },
+    )
 }
 
 @Composable
@@ -291,6 +390,7 @@ private fun ResizeCorner(
  * size. A tap adds it to the page in view.
  *
  * @param hasRoom the page can take one more widget; when it cannot, the sheet says so.
+ * @param stacking the widget picked goes behind one already on the page, in the same place.
  */
 @Composable
 internal fun WidgetPicker(
@@ -298,6 +398,7 @@ internal fun WidgetPicker(
     kinds: List<WidgetKind>,
     providers: List<WidgetProvider>,
     hasRoom: Boolean,
+    stacking: Boolean,
     onPick: (WidgetKind) -> Unit,
     onPickProvider: (WidgetProvider) -> Unit,
     onDismiss: () -> Unit,
@@ -331,7 +432,10 @@ internal fun WidgetPicker(
                 .padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            BasicText(stringResource(R.string.widget_add_title), style = LucentType.title.copy(color = colors.onGlass))
+            BasicText(
+                stringResource(if (stacking) R.string.widget_stack_title else R.string.widget_add_title),
+                style = LucentType.title.copy(color = colors.onGlass),
+            )
             if (!hasRoom) {
                 BasicText(
                     stringResource(R.string.widget_no_room),

@@ -30,6 +30,7 @@ import app.lucent.launcher.home.HomeWidget
 import app.lucent.launcher.home.OnboardingStep
 import app.lucent.launcher.home.StoredItem
 import app.lucent.launcher.home.StoredLayout
+import app.lucent.launcher.home.WidgetBand
 import app.lucent.launcher.home.WidgetKind
 import app.lucent.launcher.home.WidgetSize
 import app.lucent.launcher.home.holds
@@ -870,6 +871,75 @@ class LaunchSmokeTest {
                 cell(0, 0).let { (x, y) -> tap(activity, x, y) }
                 pump(300)
                 assertEquals(listOf(shelves[0].apps[0].key), launched.map { it.key })
+            }
+        }
+    }
+
+    @Test
+    fun `widgets stacked in one place are leafed through, and the stack is changed while arranging`() {
+        seedSettings(
+            Wallpaper.Procedural(ShaderWallpaper.Abyss),
+            widgets = listOf(
+                0 to HomeWidget("clock", WidgetKind.Clock, WidgetSize.Small, stack = "s"),
+                0 to HomeWidget("battery", WidgetKind.Battery, WidgetSize.Small, stack = "s"),
+            ),
+        )
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                deliverFramesOnTheClock()
+                val density = activity.resources.displayMetrics.density
+                val model = ViewModelProvider(activity)[HomeViewModel::class.java]
+                pump(1500)
+                awaitWallpaperMeasured(activity)
+                val height = activity.window.decorView.height
+                val bandEnd = (240 * density).toInt()
+                val icons = model.layout.value.pages[0].size
+
+                fun band() = model.layout.value.widgetsOn(0)
+                assertEquals("both stand in one place, two rows high", 0, (icons + 2 * 4) % 4)
+                assertEquals(2, WidgetBand.rows(band(), 7))
+                val clock = capture(activity, "stack-clock")
+
+                // A swipe up brings the next widget of the stack; search, which a pull on the
+                // page opens, stays shut whichever way the stack is leafed.
+                swipeDown(activity, 114f * density, 170f * density, 60f * density)
+                pump(1500)
+                val battery = capture(activity, "stack-battery")
+                assertTrue("another widget shows", difference(clock, battery, 0, bandEnd) > 0.01f)
+                assertTrue("nothing else moved", difference(clock, battery, bandEnd, height) < 0.002f)
+                swipeDown(activity, 114f * density, 60f * density, 170f * density)
+                pump(1500)
+                val back = capture(activity, "stack-back")
+                assertTrue("the first one is back", difference(clock, back, 0, height) < 0.004f)
+
+                // While arranging, the "+" on the stack's corner offers one more for it.
+                longPress(activity, 109f * density, 420f * density)
+                pump(1500)
+                tap(activity, 185f * density, 22f * density)
+                pump(1500)
+                capture(activity, "stack-picker")
+                tap(activity, 294f * density, 620f * density)
+                pump(1500)
+                assertEquals(
+                    listOf(WidgetKind.Clock, WidgetKind.Battery, WidgetKind.Calendar),
+                    band().map { it.kind },
+                )
+                assertEquals("still one place", 1, WidgetBand.fronts(band()).size)
+                assertEquals("no icon moved for it", icons, model.layout.value.pages[0].size)
+                capture(activity, "stack-added")
+
+                // The newcomer is the one in view, and the one the corner mark removes; then
+                // the one behind it, which leaves the clock on its own.
+                tap(activity, 37f * density, 22f * density)
+                pump(1200)
+                assertEquals(listOf(WidgetKind.Clock, WidgetKind.Battery), band().map { it.kind })
+                tap(activity, 37f * density, 22f * density)
+                pump(1200)
+                assertEquals(listOf(HomeWidget("clock", WidgetKind.Clock, WidgetSize.Small)), band())
+
+                tap(activity, 363f * density, height - 122f * density)
+                pump(1500)
+                assertEquals(listOf("Clock"), storedLayout().widgets.map { (_, widget) -> widget.kind.name })
             }
         }
     }
