@@ -292,8 +292,9 @@ fun HomeScreen(
     var grab by remember { mutableStateOf(Offset.Zero) }
     val editTime = remember { mutableFloatStateOf(0f) }
     var pageCount by remember { mutableIntStateOf(1) }
-    val session = remember {
-        EditSession(newFolderId = viewModel::newFolderId) { direction ->
+    // Turns one page for something carried to a side of the screen; false at the last one.
+    val turnPage = remember {
+        { direction: Int ->
             val current = pagePosition.target.roundToInt()
             val target = (current + direction).coerceIn(0, pageCount - 1)
             if (target != current) {
@@ -303,6 +304,9 @@ fun HomeScreen(
             target != current
         }
     }
+    val session = remember { EditSession(newFolderId = viewModel::newFolderId, turnPage = turnPage) }
+    // A widget being carried to another place, with the arrangement shown meanwhile.
+    var widgetDrag by remember { mutableStateOf<WidgetDrag?>(null) }
     val visuals = remember {
         EditVisuals(strength = { edit.value }, time = { editTime.floatValue }, airborne = { session.dragged?.key })
     }
@@ -355,7 +359,7 @@ fun HomeScreen(
         )
     }
     // While an icon is in the air the screen shows the layout with room made for it.
-    val shown = session.preview ?: layout
+    val shown = widgetDrag?.preview ?: session.preview ?: layout
     val liveFolder = openFolderKey?.let { key -> (layout.dock + layout.items).firstOrNull { it.key == key } }
         as? HomeItem.Folder
     SideEffect { if (liveFolder != null) lastFolder = liveFolder }
@@ -747,6 +751,60 @@ fun HomeScreen(
                 }
 
                 val slack = with(density) { TouchSlack.toPx() }
+                val widgetGap = with(density) { WidgetGap.toPx() }
+                val widgetMarks = with(density) { WidgetMarkReach.toPx() }
+                // While a widget is held, where it would go is read once per frame, like an
+                // icon's: before the place the finger is before, on the page in view.
+                LaunchedEffect(widgetDrag?.held == true, screen, pageShape) {
+                    var pending: Pair<Int, Int>? = null
+                    var pendingSince = 0L
+                    var applied: Pair<Int, Int>? = null
+                    var edgeSince = 0L
+                    while (widgetDrag?.held == true) {
+                        withFrameNanos { nanos ->
+                            val carried = widgetDrag ?: return@withFrameNanos
+                            val now = nanos / 1_000_000
+                            val finger = Offset(dragX.value - grab.x, dragY.value - grab.y)
+                            val side = when {
+                                finger.x < screen.edgeWidth -> -1
+                                finger.x > screen.grid.width - screen.edgeWidth -> 1
+                                else -> 0
+                            }
+                            if (side != 0) {
+                                // Held at a side of the screen, it asks for the next page.
+                                if (edgeSince == 0L) edgeSince = now
+                                if (now - edgeSince >= EditSession.EDGE_DWELL_MILLIS && turnPage(side)) edgeSince = now
+                                pending = null
+                                return@withFrameNanos
+                            }
+                            edgeSince = 0L
+                            val current = pagePosition.target.roundToInt()
+                            val band = carried.preview.widgetsOn(current)
+                            val places = BandGeometry.of(screen.grid, band, widgetGap)
+                            val others = WidgetBand.slots(band).filter { it.front.id != carried.id }
+                            val target = current to WidgetBand.insertionIndex(
+                                others,
+                                places.columnsAt(finger.x),
+                                places.rowsAt(finger.y - screen.grid.top),
+                            )
+                            if (target != pending) {
+                                pending = target
+                                pendingSince = now
+                            }
+                            if (now - pendingSince < EditSession.REORDER_DWELL_MILLIS || target == applied) {
+                                return@withFrameNanos
+                            }
+                            applied = target
+                            // Always from the arrangement it was picked up in, so that icons a
+                            // page gave up on the way come back when the widget moves on.
+                            val moved = carried.original.moveWidget(carried.id, target.first, target.second, pageShape)
+                            if (moved != null && moved != carried.preview) {
+                                widgetDrag = carried.copy(preview = moved)
+                                haptics.tick()
+                            }
+                        }
+                    }
+                }
                 val host = object : EditGestureHost {
                     override val editing: Boolean get() = session.editing
 
@@ -757,6 +815,15 @@ fun HomeScreen(
                             val (index, center) = folderAppAt(position, glass.rootSize, open.apps.size, density)
                                 ?: return null
                             return Touched(HomeItem.App(open.apps[index]), center, inFolder = true)
+                        }
+                        // While arranging, a widget is picked up by its pane, away from its marks.
+                        val band = shown.widgetsOn(page)
+                        if (session.editing && band.isNotEmpty() && abs(pagePosition.value - page) <= 0.05f) {
+                            val top = Offset(0f, screen.grid.top)
+                            val places = BandGeometry.of(screen.grid, band, widgetGap)
+                            places.slotAt(WidgetBand.slots(band), position - top, widgetMarks)?.let { slot ->
+                                return Touched(null, places.rect(slot).center + top, widget = slot.front)
+                            }
                         }
                         geometry.dock.iconAt(position, shown.dock.size, slack)?.let { slot ->
                             return Touched(shown.dock[slot], geometry.dock.slotCenter(slot, shown.dock.size))
@@ -771,7 +838,8 @@ fun HomeScreen(
                     }
 
                     override fun onHold(position: Offset, touched: Touched?): HoldAnswer {
-                        if (menu.target > 0f || session.dragged != null || folderDrag != null || stress) {
+                        val busy = session.dragged != null || folderDrag != null || widgetDrag != null
+                        if (menu.target > 0f || busy || stress) {
                             return HoldAnswer.Ignore
                         }
                         // In edit mode an icon follows the finger as soon as it moves, and a
@@ -793,6 +861,9 @@ fun HomeScreen(
                             }
 
                             is HomeItem.Folder -> startEditing()
+
+                            // A widget is only ever touched this way while arranging.
+                            null -> Unit
                         }
                         return HoldAnswer.Claim
                     }
@@ -802,13 +873,18 @@ fun HomeScreen(
                         startEditing()
                         val open = liveFolder as? HomeItem.Folder
                         val app = (touched.item as? HomeItem.App)?.entry
-                        if (touched.inFolder && open != null && app != null) {
+                        val item = touched.item
+                        if (touched.widget != null) {
+                            widgetDrag = WidgetDrag(touched.widget.id, layout, layout, held = true)
+                        } else if (touched.inFolder && open != null && app != null) {
                             // Inside the folder it is only put in another place; the pages
                             // come into it when it is carried out of the panel.
                             folderDrag = FolderDrag(open.id, app, open.apps, held = true)
-                        } else {
+                        } else if (item != null) {
                             if (touched.inFolder) closeFolder()
-                            session.begin(touched.item, layout, pageShape)
+                            session.begin(item, layout, pageShape)
+                        } else {
+                            return
                         }
                         grab = touched.center - position
                         dragX.snapTo(touched.center.x)
@@ -845,6 +921,27 @@ fun HomeScreen(
                     }
 
                     override fun onDragEnd(velocity: Offset) {
+                        val carried = widgetDrag
+                        if (carried != null) {
+                            if (carried.preview != carried.original) {
+                                viewModel.commitLayout(carried.preview)
+                                haptics.confirm()
+                            }
+                            // It flies on from the finger's own speed to the place it now has.
+                            val band = carried.preview.widgetsOn(page)
+                            val home = WidgetBand.slots(band).firstOrNull { it.front.id == carried.id }?.let { slot ->
+                                BandGeometry.of(screen.grid, band, widgetGap).rect(slot).center +
+                                    Offset(0f, screen.grid.top)
+                            }
+                            if (home == null) {
+                                widgetDrag = null
+                            } else {
+                                widgetDrag = carried.copy(held = false)
+                                dragX.animateTo(home.x, initialVelocity = velocity.x)
+                                dragY.animateTo(home.y, initialVelocity = velocity.y, onSettled = { widgetDrag = null })
+                            }
+                            return
+                        }
                         val moving = folderDrag
                         if (moving != null) {
                             if (viewModel.reorderFolder(moving.folderId, moving.order.map { it.key })) haptics.confirm()
@@ -989,13 +1086,21 @@ fun HomeScreen(
                                     onUninstall = { viewModel.repository.requestUninstall(it, view) },
                                 )
                                 if (widgets.isNotEmpty()) {
+                                    val pageWidth = screen.grid.width
                                     WidgetBandView(
                                         widgets = widgets,
-                                        height = with(density) { pageGrid.inset.toDp() },
-                                        // The panes line up with the outer edges of the icons below.
-                                        edge = PageSidePadding +
-                                            with(density) { ((pageGrid.cellWidth - pageGrid.iconSize) / 2f).toDp() },
+                                        geometry = remember(screen, widgets) {
+                                            BandGeometry.of(screen.grid, widgets, with(density) { WidgetGap.toPx() })
+                                        },
                                         rowHeight = with(density) { pageGrid.cellHeight.toDp() },
+                                        airborne = widgetDrag?.id,
+                                        // The finger is on the screen; the band is on its page.
+                                        carried = {
+                                            Offset(
+                                                dragX.value - (index - pagePosition.value) * pageWidth,
+                                                dragY.value - screen.grid.top,
+                                            )
+                                        },
                                         editing = session.editing,
                                         edit = { edit.value },
                                         onRemove = {
@@ -1331,6 +1436,16 @@ fun HomeScreen(
         }
     }
 }
+
+/**
+ * A widget carried to another place.
+ *
+ * @param id the widget in front of the place carried.
+ * @param original the arrangement it was picked up in.
+ * @param preview the arrangement shown while it is carried: the others make room for it.
+ * @param held false once the finger is up and the pane is only flying to its place.
+ */
+private data class WidgetDrag(val id: String, val original: HomeLayout, val preview: HomeLayout, val held: Boolean)
 
 /**
  * An app carried about inside the open folder.

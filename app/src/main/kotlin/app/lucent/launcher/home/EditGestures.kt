@@ -14,11 +14,14 @@ import androidx.compose.ui.input.pointer.util.addPointerInputChange
 
 /** An item found under a finger. */
 internal class Touched(
-    val item: HomeItem,
-    /** Centre of its icon, in root coordinates. */
+    /** The icon or folder touched; null when it is a widget. */
+    val item: HomeItem?,
+    /** Centre of its icon or pane, in root coordinates. */
     val center: Offset,
     /** It is an app inside the folder that is open. */
     val inFolder: Boolean = false,
+    /** The widget in front of the place touched, when it is one. */
+    val widget: HomeWidget? = null,
 )
 
 /** What the home screen makes of a finger held still. */

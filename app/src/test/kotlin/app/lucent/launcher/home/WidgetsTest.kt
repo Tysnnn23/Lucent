@@ -1,5 +1,7 @@
 package app.lucent.launcher.home
 
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import java.time.DayOfWeek
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
@@ -162,6 +164,99 @@ class WidgetsTest {
             "lucent-layout\t1\ndock\npage\napp\tk\nwidget\t0\tw\tApp\tSmall\t42\tpkg/pkg.Notes\n",
         )!!
         assertEquals(listOf(0 to theirs), old.widgets)
+    }
+
+    @Test
+    fun `every place of a band stands where its line puts it`() {
+        val band = listOf(
+            widget("a", WidgetSize.Small),
+            widget("b", WidgetSize.Small),
+            widget("c", WidgetSize.Medium),
+            widget("d", WidgetSize.Small),
+        )
+        assertEquals(
+            listOf(
+                WidgetSlot(band[0], column = 0, columns = 1, row = 0, rows = 2),
+                WidgetSlot(band[1], column = 1, columns = 1, row = 0, rows = 2),
+                WidgetSlot(band[2], column = 0, columns = 2, row = 2, rows = 2),
+                WidgetSlot(band[3], column = 0, columns = 1, row = 4, rows = 2),
+            ),
+            WidgetBand.slots(band),
+        )
+        // On a screen: a band 400 wide and 600 high from x = 10, each pane inset by 5.
+        val places = BandGeometry(left = 10f, width = 400f, height = 600f, rows = 6, gap = 5f)
+        val slots = WidgetBand.slots(band)
+        assertEquals(Rect(215f, 5f, 405f, 195f), places.rect(slots[1]))
+        assertEquals(Rect(15f, 205f, 405f, 395f), places.rect(slots[2]))
+        // A pane is picked up by its middle; its corners belong to its marks.
+        assertEquals(band[2], places.slotAt(slots, Offset(200f, 300f), marks = 30f)?.front)
+        assertNull("the remove mark", places.slotAt(slots, Offset(20f, 210f), marks = 30f))
+        assertNull("the stack mark", places.slotAt(slots, Offset(400f, 210f), marks = 30f))
+        assertNull("the resize corner", places.slotAt(slots, Offset(400f, 390f), marks = 30f))
+        assertEquals(
+            "the fourth corner has no mark",
+            band[2],
+            places.slotAt(slots, Offset(20f, 390f), marks = 30f)?.front,
+        )
+        assertNull("between two panes", places.slotAt(slots, Offset(210f, 100f), marks = 30f))
+    }
+
+    @Test
+    fun `a widget held over the band goes before the place it is before, reading like a page`() {
+        val a = widget("a", WidgetSize.Small)
+        val b = widget("b", WidgetSize.Small)
+        val c = widget("c", WidgetSize.Medium)
+        // "a" is in the air: the others are "b", on the right of the first line, and "c" below.
+        val others = WidgetBand.slots(listOf(a, b, c)).filter { it.front.id != "a" }
+        assertEquals("left of b", 0, WidgetBand.insertionIndex(others, x = 0.5f, y = 1f))
+        assertEquals("past the middle of b", 1, WidgetBand.insertionIndex(others, x = 1.6f, y = 1f))
+        assertEquals("left half of c", 1, WidgetBand.insertionIndex(others, x = 0.5f, y = 3f))
+        assertEquals("right half of c", 2, WidgetBand.insertionIndex(others, x = 1.5f, y = 3f))
+        assertEquals("below everything", 2, WidgetBand.insertionIndex(others, x = 0.2f, y = 9f))
+        assertEquals("an empty band", 0, WidgetBand.insertionIndex(emptyList(), x = 1f, y = 1f))
+    }
+
+    @Test
+    fun `a widget is moved within its page and to another, its stack with it`() {
+        val layout = HomeLayout(dock = emptyList(), pages = listOf(items.take(8), items.subList(8, 28)))
+            .addWidget(0, widget("a", WidgetSize.Small), shape)!!
+            .addWidget(0, widget("b", WidgetSize.Small, WidgetKind.Battery), shape)!!
+            .addWidget(0, widget("c", WidgetSize.Medium, WidgetKind.Calendar), shape)!!
+            .stackWidget("a", widget("a2", WidgetSize.Small, WidgetKind.Weather))!!
+
+        // After "b": the two small ones swap, and the stack stays whole.
+        val swapped = layout.moveWidget("a", 0, 1, shape)!!
+        assertEquals(listOf("b", "a", "a2", "c"), swapped.widgetsOn(0).map { it.id })
+        assertEquals(layout.pages, swapped.pages)
+        assertEquals("where it already is", layout, layout.moveWidget("a", 0, 0, shape))
+        // Past the last place it goes last, where the page has the rows for one more line.
+        val tall = PageShape(columns = 4, rows = 8)
+        assertEquals(listOf("b", "c", "a", "a2"), layout.moveWidget("a", 0, 9, tall)!!.widgetsOn(0).map { it.id })
+        assertNull("a line too many for this page", layout.moveWidget("a", 0, 9, shape))
+
+        // To the next page: it leaves the first, and the icons it displaces there move on.
+        val away = layout.moveWidget("a", 1, 0, shape)!!
+        assertEquals(listOf("b", "c"), away.widgetsOn(0).map { it.id })
+        assertEquals(listOf("a", "a2"), away.widgetsOn(1).map { it.id })
+        assertEquals(items.take(8), away.pages[0])
+        assertEquals("two rows of icons made room", items.subList(8, 24), away.pages[1])
+        assertEquals(items.subList(24, 28), away.pages[2])
+
+        // One page past the last starts a page; a page that is full takes nothing more.
+        val fresh = layout.moveWidget("c", 2, 0, shape)!!
+        assertEquals(listOf("c"), fresh.widgetsOn(2).map { it.id })
+        assertEquals(3, fresh.pages.size)
+        val full = layout.addWidget(1, widget("x", WidgetSize.Large), shape)!!
+        assertNull(full.moveWidget("c", 1, 0, shape))
+        assertNull(layout.moveWidget("nobody", 0, 0, shape))
+        assertNull(layout.moveWidget("a", 5, 0, shape))
+
+        // The last widget to leave a page takes its band with it.
+        val one = HomeLayout(dock = emptyList(), pages = listOf(items.take(4), items.subList(4, 8)))
+            .addWidget(0, widget("a", WidgetSize.Small), shape)!!
+        val gone = one.moveWidget("a", 1, 0, shape)!!
+        assertTrue(gone.widgetsOn(0).isEmpty())
+        assertFalse(0 in gone.bands)
     }
 
     @Test

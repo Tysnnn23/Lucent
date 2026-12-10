@@ -71,10 +71,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -114,7 +116,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 private val WidgetShape = RoundedRectangle(30.dp)
-private val WidgetGap = 7.dp
+
+/** Room left around each widget's pane. */
+internal val WidgetGap = 7.dp
+
+/** How far from a pane's corner its marks (remove, stack, resize) keep touches to themselves. */
+internal val WidgetMarkReach = 34.dp
 private val NARROW_PANE = 120.dp
 
 /** A warm mark that reads on glass over any wallpaper, where the theme's blue is lost on blue. */
@@ -138,46 +145,62 @@ internal fun widgetName(kind: WidgetKind): String = stringResource(
 )
 
 /**
- * The widgets at the top of a page, in their lines. The band is as tall as the rows the
- * widgets take; the icons of the page start right below it.
+ * The widgets of a page, each in its place of the band. A place given another position slides
+ * to it on a spring; the one being carried follows the finger instead.
  *
- * @param height of the whole band.
- * @param rowHeight height of one row of the grid, to which a dragged corner is compared.
- * @param edit 0 at rest, 1 in edit mode: brings up each widget's remove mark and resize corner.
- * @param onResize asked to give a widget another size; answers whether that was possible.
- * @param onTap a widget that answers taps was tapped, outside edit mode.
+ * @param airborne id of the widget in front of the place being carried, if any.
+ * @param carried centre of that place, in pixels from the page's corner; read while drawing.
  */
 @Composable
 internal fun WidgetBandView(
     widgets: List<HomeWidget>,
-    height: Dp,
-    edge: Dp,
+    geometry: BandGeometry,
     rowHeight: Dp,
     editing: Boolean,
     edit: () -> Float,
+    airborne: String?,
+    carried: () -> Offset,
     onRemove: (HomeWidget) -> Unit,
     onResize: (HomeWidget, WidgetSize) -> Boolean,
     onStack: (HomeWidget) -> Unit,
     onTap: (HomeWidget) -> Unit,
 ) {
-    val lines = remember(widgets) { WidgetBand.lines(widgets) }
-    Column(Modifier.fillMaxWidth().height(height).padding(horizontal = (edge - WidgetGap).coerceAtLeast(0.dp))) {
-        lines.forEach { line ->
-            Row(Modifier.fillMaxWidth().weight(line.rows.toFloat())) {
-                line.widgets.forEach { front ->
-                    key(front.id) {
-                        Box(Modifier.weight(1f).fillMaxHeight().padding(WidgetGap)) {
-                            val members = remember(widgets, front) { WidgetBand.stackOf(widgets, front) }
-                            WidgetCard(members, rowHeight, editing, edit, onRemove, onResize, onStack, onTap)
-                        }
-                    }
+    val slots = remember(widgets) { WidgetBand.slots(widgets) }
+    val density = LocalDensity.current
+    Box(Modifier.fillMaxWidth().height(with(density) { geometry.height.toDp() })) {
+        slots.forEach { slot ->
+            key(slot.front.id) {
+                val pane = geometry.rect(slot)
+                val place = rememberPlacement(pane.topLeft)
+                val inAir = airborne == slot.front.id
+                Box(
+                    Modifier
+                        // Carried, it passes over the others.
+                        .zIndex(if (inAir) 1f else 0f)
+                        .size(with(density) { DpSize(pane.width.toDp(), pane.height.toDp()) })
+                        .graphicsLayer {
+                            if (inAir) {
+                                val center = carried()
+                                translationX = center.x - size.width / 2f
+                                translationY = center.y - size.height / 2f
+                                scaleX = CARRIED_SCALE
+                                scaleY = CARRIED_SCALE
+                            } else {
+                                translationX = place.value.x
+                                translationY = place.value.y
+                            }
+                        },
+                ) {
+                    val members = remember(widgets, slot.front) { WidgetBand.stackOf(widgets, slot.front) }
+                    WidgetCard(members, rowHeight, editing, edit, onRemove, onResize, onStack, onTap)
                 }
-                // A small widget keeps to its half even when it has no partner.
-                if (line.widgets.size == 1 && line.widgets[0].size.halfWidth) Spacer(Modifier.weight(1f))
             }
         }
     }
 }
+
+/** A widget being carried is drawn a little larger, as if lifted off the page. */
+private const val CARRIED_SCALE = 1.04f
 
 /**
  * One place in the band: a pane of glass with a widget in it, or a stack of them leafed through

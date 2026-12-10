@@ -76,6 +76,12 @@ data class PageShape(val columns: Int, val rows: Int) {
     }
 }
 
+/**
+ * One place of a band: where the widget in front of it stands, in columns from the band's left
+ * and rows from its top.
+ */
+data class WidgetSlot(val front: HomeWidget, val column: Int, val columns: Int, val row: Int, val rows: Int)
+
 /** One line of a page's widgets: one wide widget, or up to two small ones side by side. */
 data class WidgetLine(val widgets: List<HomeWidget>, val rows: Int)
 
@@ -84,6 +90,42 @@ data class WidgetLine(val widgets: List<HomeWidget>, val rows: Int)
  * to itself, small ones pair up. Pure arithmetic on rows; the screen turns rows into pixels.
  */
 object WidgetBand {
+    /** The band is this many columns wide: a small widget takes one, any other all of them. */
+    const val COLUMNS = 2
+
+    /** Every place of the band, in order, with where it stands. */
+    fun slots(widgets: List<HomeWidget>): List<WidgetSlot> {
+        var row = 0
+        return lines(widgets).flatMap { line ->
+            val placed = line.widgets.mapIndexed { index, widget ->
+                val half = widget.size.halfWidth
+                WidgetSlot(
+                    widget,
+                    column = if (half) index else 0,
+                    columns = if (half) 1 else COLUMNS,
+                    row = row,
+                    rows = line.rows,
+                )
+            }
+            row += line.rows
+            placed
+        }
+    }
+
+    /**
+     * Before which of [slots] something held at [x] columns and [y] rows would go, reading the
+     * band like a page: before the first place that is further down, or on the same line and
+     * centred further right. Their number when it goes after them all.
+     */
+    fun insertionIndex(slots: List<WidgetSlot>, x: Float, y: Float): Int {
+        slots.forEachIndexed { index, slot ->
+            val below = y < slot.row
+            val sameLine = y < slot.row + slot.rows
+            if (below || (sameLine && x < slot.column + slot.columns / 2f)) return index
+        }
+        return slots.size
+    }
+
     /** How many widgets one stack holds at most. */
     const val MAX_STACK = 6
 

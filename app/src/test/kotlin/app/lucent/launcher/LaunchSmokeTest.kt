@@ -210,6 +210,36 @@ class LaunchSmokeTest {
         view.dispatchTouchEvent(MotionEvent.obtain(down, down + 1200, MotionEvent.ACTION_UP, to.first, to.second, 0))
     }
 
+    /**
+     * Picks something up at the first of [points] and carries it through the others, resting
+     * [rest] milliseconds at each: long enough for a page to turn or for others to make room.
+     */
+    private fun carryVia(activity: MainActivity, vararg points: Pair<Float, Float>, rest: Long = 900) {
+        val down = SystemClock.uptimeMillis()
+        val view = activity.window.decorView
+        var at = points.first()
+        var clock = down
+        view.dispatchTouchEvent(MotionEvent.obtain(down, down, MotionEvent.ACTION_DOWN, at.first, at.second, 0))
+        repeat(5) {
+            Thread.sleep(60)
+            pump(20)
+        }
+        clock += 300
+        for (point in points.drop(1)) {
+            for (step in 1..8) {
+                pump(16)
+                clock += 16
+                val x = at.first + (point.first - at.first) * step / 8
+                val y = at.second + (point.second - at.second) * step / 8
+                view.dispatchTouchEvent(MotionEvent.obtain(down, clock, MotionEvent.ACTION_MOVE, x, y, 0))
+            }
+            at = point
+            pump(rest)
+            clock += rest
+        }
+        view.dispatchTouchEvent(MotionEvent.obtain(down, clock + 16, MotionEvent.ACTION_UP, at.first, at.second, 0))
+    }
+
     /** Holds a finger still long enough to be a long press. The timeout runs on the real clock. */
     private fun longPress(activity: MainActivity, x: Float, y: Float) {
         val down = SystemClock.uptimeMillis()
@@ -967,6 +997,72 @@ class LaunchSmokeTest {
                 pump(1500)
                 assertTrue(inLibrary() && app in model.search(app.label))
                 assertEquals(app.key, model.layout.value.pages.last().last().key)
+            }
+        }
+    }
+
+    @Test
+    fun `a widget is carried to another place of its page, and to another page`() {
+        seedSettings(
+            Wallpaper.Procedural(ShaderWallpaper.Abyss),
+            widgets = listOf(
+                0 to HomeWidget("clock", WidgetKind.Clock, WidgetSize.Small),
+                0 to HomeWidget("battery", WidgetKind.Battery, WidgetSize.Small),
+                0 to HomeWidget("calendar", WidgetKind.Calendar, WidgetSize.Medium),
+            ),
+        )
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                deliverFramesOnTheClock()
+                val density = activity.resources.displayMetrics.density
+                val model = ViewModelProvider(activity)[HomeViewModel::class.java]
+                pump(1500)
+                awaitWallpaperMeasured(activity)
+                val height = activity.window.decorView.height
+
+                fun band(page: Int) = model.layout.value.widgetsOn(page).map { it.id }
+                val icons = model.layout.value.pages.map { it.size }
+
+                longPress(activity, 109f * density, 428f * density)
+                pump(1500)
+                capture(activity, "widget-move-start")
+
+                // The clock, carried over the right half of its line: the battery takes its place.
+                carry(activity, 114f * density to 112f * density, 300f * density to 112f * density)
+                pump(1500)
+                assertEquals(listOf("battery", "clock", "calendar"), band(0))
+                assertEquals("no icon moved for that", icons, model.layout.value.pages.map { it.size })
+                capture(activity, "widget-move-swapped")
+
+                // The calendar, held at the right side of the screen until the page turns, then
+                // let go at the top of the next page: it leaves this one for that one.
+                carryVia(
+                    activity,
+                    204f * density to 320f * density,
+                    400f * density to 320f * density,
+                    204f * density to 200f * density,
+                )
+                pump(1500)
+                capture(activity, "widget-move-paged")
+                assertEquals(listOf("battery", "clock"), band(0))
+                assertEquals(listOf("calendar"), band(1))
+                assertEquals("its page gave two rows of icons to it", icons[1] - 8, model.layout.value.pages[1].size)
+
+                // It can be undone like any other change, and "Done" keeps what was arranged.
+                tap(activity, 213f * density, height - 122f * density)
+                pump(1200)
+                assertEquals(listOf("battery", "clock", "calendar"), band(0))
+                tap(activity, 267f * density, height - 122f * density)
+                pump(1200)
+                tap(activity, 363f * density, height - 122f * density)
+                pump(1500)
+                assertEquals(
+                    listOf(0 to "battery", 0 to "clock", 1 to "calendar"),
+                    storedLayout().widgets.map { (page, widget) ->
+                        page to
+                            widget.id
+                    },
+                )
             }
         }
     }

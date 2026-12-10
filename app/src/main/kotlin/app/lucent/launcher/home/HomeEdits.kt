@@ -200,6 +200,27 @@ fun HomeLayout.stackWidget(onto: String, widget: HomeWidget): HomeLayout? {
     return copy(bands = bands + (page to stacked))
 }
 
+/**
+ * Moves the widget [id], with whatever is stacked with it, to [page]: before the [index]-th of
+ * the places that page has without it, or after them all. One page past the last starts a
+ * page. Icons the widget displaces move on. Null when it is not there or [page] has no room.
+ */
+fun HomeLayout.moveWidget(id: String, page: Int, index: Int, shape: PageShape): HomeLayout? {
+    val (from, widget) = findWidget(id) ?: return null
+    if (page !in 0..pages.size) return null
+    val moving = WidgetBand.stackOf(widgetsOn(from), widget)
+    val left = widgetsOn(from) - moving.toSet()
+    val target = if (page == from) left else widgetsOn(page)
+    val fronts = WidgetBand.fronts(target)
+    // Always before a place's first widget: a stack is never split by a newcomer.
+    val at = if (index >= fronts.size) target.size else target.indexOf(fronts[index.coerceAtLeast(0)])
+    val placed = target.take(at) + moving + target.drop(at)
+    if (!WidgetBand.fits(placed, shape.rows)) return null
+    val without = if (page == from || left.isNotEmpty()) bands + (from to left) else bands - from
+    val grown = if (page == pages.size) pages + listOf(emptyList()) else pages
+    return copy(pages = grown, bands = without + (page to placed)).fitted(shape)
+}
+
 /** Gives the widget [id] another size. Null when its page has no room for that size. */
 fun HomeLayout.resizeWidget(id: String, size: WidgetSize, shape: PageShape): HomeLayout? {
     val (page, widget) = findWidget(id) ?: return null
