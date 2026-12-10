@@ -105,6 +105,21 @@ class HomeEditsTest {
     }
 
     @Test
+    fun `the apps of a folder are put in another order, and nothing else is accepted`() {
+        val folder = HomeItem.Folder("a", listOf(apps[2], apps[3], apps[4]))
+        val layout = HomeLayout(dock = listOf(items[0]), pages = listOf(listOf(items[1], folder)))
+        val order = listOf(apps[4].key, apps[2].key, apps[3].key)
+        val reordered = layout.reorderFolder("a", order)
+        assertEquals(listOf(items[1], folder.copy(apps = listOf(apps[4], apps[2], apps[3]))), reordered.pages[0])
+        assertEquals(layout.dock, reordered.dock)
+
+        assertEquals("an app missing", layout, layout.reorderFolder("a", order.take(2)))
+        assertEquals("a stranger", layout, layout.reorderFolder("a", order.take(2) + apps[9].key))
+        assertEquals("one named twice", layout, layout.reorderFolder("a", listOf(order[0], order[0], order[1])))
+        assertEquals("no such folder", layout, layout.reorderFolder("b", order))
+    }
+
+    @Test
     fun `renaming trims, and a blank name returns to the default`() {
         val folder = HomeItem.Folder("a", listOf(apps[2], apps[3]))
         val withFolder = HomeLayout(dock = listOf(folder))

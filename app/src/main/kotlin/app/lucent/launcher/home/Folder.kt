@@ -1,5 +1,7 @@
 package app.lucent.launcher.home
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector2D
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,6 +34,7 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -113,12 +116,23 @@ private fun FolderContents(
     onLaunch: ((AppEntry, Rect?) -> Unit)?,
     modifier: Modifier = Modifier,
     launchEnabled: Boolean = true,
+    airborne: () -> String? = { null },
 ) {
     Layout(
         content = {
-            apps.take(FOLDER_CAPACITY).forEach { app ->
+            apps.take(FOLDER_CAPACITY).forEachIndexed { index, app ->
                 key(app.key) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    // Column and row of its place; an app given another place slides to it.
+                    val slot = rememberPlacement(
+                        Offset((index % FOLDER_COLUMNS).toFloat(), (index / FOLDER_COLUMNS).toFloat()),
+                    )
+                    Column(
+                        modifier = Modifier
+                            .layoutId(slot)
+                            // The one in the air is drawn above everything, not here as well.
+                            .graphicsLayer { alpha = if (airborne() == app.key) 0f else 1f },
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
                         if (onLaunch != null) {
                             LaunchableIcon(app, onLaunch, enabled = launchEnabled)
                         } else {
@@ -144,17 +158,20 @@ private fun FolderContents(
         val top = lerp(FolderClosedTop, FolderOpenTop, p).toPx()
         val pitchX = (IconSize + FolderGap).toPx()
         val pitchY = lerp(FolderClosedPitch, FolderOpenPitch, p).toPx()
+        val slots = measurables.map {
+            @Suppress("UNCHECKED_CAST")
+            it.layoutId as Animatable<Offset, AnimationVector2D>
+        }
         layout(constraints.maxWidth, constraints.maxHeight) {
             placeables.forEachIndexed { index, placeable ->
-                val x = left + (index % FOLDER_COLUMNS) * pitchX
-                val y = top + (index / FOLDER_COLUMNS) * pitchY
                 // Sub-pixel placement through the layer keeps the nine cells moving as one.
                 placeable.placeWithLayer(0, 0) {
+                    val slot = slots[index].value
                     transformOrigin = TransformOrigin(0f, 0f)
                     scaleX = scale
                     scaleY = scale
-                    translationX = x * scale
-                    translationY = y * scale
+                    translationX = (left + slot.x * pitchX) * scale
+                    translationY = (top + slot.y * pitchY) * scale
                 }
             }
         }
@@ -177,17 +194,29 @@ internal fun folderAppAt(position: Offset, root: IntSize, count: Int, density: D
         val panel = folderPanelRect(root, density)
         if (!panel.contains(position)) return null
         val scale = panel.width / FolderDesignWidth.toPx()
-        val pitchX = (IconSize + FolderGap).toPx()
-        val half = IconSize.toPx() / 2f
+        val reach = (IconSize.toPx() / 2f + 8.dp.toPx()) * scale
         for (index in 0 until minOf(count, FOLDER_CAPACITY)) {
-            val x = (FolderPadding - FolderGap / 2).toPx() + (index % FOLDER_COLUMNS) * pitchX + pitchX / 2f
-            val y = FolderOpenTop.toPx() + (index / FOLDER_COLUMNS) * FolderOpenPitch.toPx() + half
-            val center = panel.topLeft + Offset(x, y) * scale
-            val reach = (half + 8.dp.toPx()) * scale
+            val center = folderSlotCenter(index, root, density)
             if (abs(position.x - center.x) <= reach && abs(position.y - center.y) <= reach) return index to center
         }
         null
     }
+
+/** Centre of the icon in place [index] of the open folder. */
+internal fun folderSlotCenter(index: Int, root: IntSize, density: Density): Offset = with(density) {
+    val panel = folderPanelRect(root, density)
+    val scale = panel.width / FolderDesignWidth.toPx()
+    val pitchX = (IconSize + FolderGap).toPx()
+    val x = (FolderPadding - FolderGap / 2).toPx() + (index % FOLDER_COLUMNS) * pitchX + pitchX / 2f
+    val y = FolderOpenTop.toPx() + (index / FOLDER_COLUMNS) * FolderOpenPitch.toPx() + IconSize.toPx() / 2f
+    panel.topLeft + Offset(x, y) * scale
+}
+
+/** The place of an open folder of [count] apps nearest to [position]. */
+internal fun folderSlotNear(position: Offset, root: IntSize, count: Int, density: Density): Int =
+    (0 until minOf(count, FOLDER_CAPACITY)).minByOrNull { index ->
+        (folderSlotCenter(index, root, density) - position).getDistanceSquared()
+    } ?: 0
 
 /**
  * The open folder. Its bounds are interpolated from the tile's bounds to a centred panel by a
@@ -195,6 +224,9 @@ internal fun folderAppAt(position: Offset, root: IntSize, count: Int, density: D
  * Its name, above the panel, is a text field: tapping it renames the folder.
  *
  * @param launchEnabled false in edit mode, where a tap on an app must not open it.
+ * @param order the apps as shown while one of them is carried about inside the folder; null
+ *   for the order the folder has.
+ * @param airborne key of the app being carried, which is drawn above the folder, not in it.
  */
 @Composable
 internal fun FolderOverlay(
@@ -202,6 +234,8 @@ internal fun FolderOverlay(
     tileBounds: Rect,
     folder: HomeItem.Folder,
     launchEnabled: Boolean,
+    order: List<AppEntry>?,
+    airborne: () -> String?,
     onRename: (String) -> Unit,
     onDismiss: () -> Unit,
     onReopen: () -> Unit,
@@ -289,11 +323,12 @@ internal fun FolderOverlay(
                 .pointerInput(Unit) { detectTapGestures { if (progress.target <= 0f) onReopen() } },
         ) {
             FolderContents(
-                apps = folder.apps,
+                apps = order ?: folder.apps,
                 progress = { progress.value },
                 onLaunch = onLaunch,
                 modifier = Modifier.fillMaxSize(),
                 launchEnabled = launchEnabled,
+                airborne = airborne,
             )
         }
     }

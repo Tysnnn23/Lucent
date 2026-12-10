@@ -25,6 +25,7 @@ import app.lucent.launcher.data.MotionSettings
 import app.lucent.launcher.data.SettingsStore
 import app.lucent.launcher.glass.GlassSettings
 import app.lucent.launcher.glass.QualityMode
+import app.lucent.launcher.home.HomeItem
 import app.lucent.launcher.home.HomeViewModel
 import app.lucent.launcher.home.HomeWidget
 import app.lucent.launcher.home.OnboardingStep
@@ -871,6 +872,42 @@ class LaunchSmokeTest {
                 cell(0, 0).let { (x, y) -> tap(activity, x, y) }
                 pump(300)
                 assertEquals(listOf(shelves[0].apps[0].key), launched.map { it.key })
+            }
+        }
+    }
+
+    @Test
+    fun `apps are put in order inside an open folder, and one carried out of it joins the pages`() {
+        seedSettings(Wallpaper.Procedural(ShaderWallpaper.Abyss), folder = true)
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                deliverFramesOnTheClock()
+                val density = activity.resources.displayMetrics.density
+                val model = ViewModelProvider(activity)[HomeViewModel::class.java]
+                pump(1500)
+
+                fun folder() = model.layout.value.pages[0].filterIsInstance<HomeItem.Folder>().single()
+                val before = folder().apps.map { it.key }
+
+                // Arranging starts with a hold on the folder; a tap then opens it.
+                longPress(activity, 156f * density, 160f * density)
+                pump(1200)
+                tap(activity, 156f * density, 160f * density)
+                pump(1500)
+                capture(activity, "folder-order-open")
+
+                // The first app, carried to the third place: the two it passes move up.
+                carry(activity, 112f * density to 340f * density, 296f * density to 340f * density)
+                pump(1500)
+                capture(activity, "folder-order-moved")
+                assertEquals(listOf(before[1], before[2], before[0]) + before.drop(3), folder().apps.map { it.key })
+
+                // Carried past the edge of the panel, an app leaves the folder for the pages.
+                val leaving = folder().apps[4].key
+                carry(activity, 204f * density to 441f * density, 204f * density to 760f * density)
+                pump(1500)
+                assertEquals(before.size - 1, folder().apps.size)
+                assertTrue(model.layout.value.pages.flatten().any { it.key == leaving })
             }
         }
     }

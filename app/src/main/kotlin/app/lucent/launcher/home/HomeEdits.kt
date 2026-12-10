@@ -108,6 +108,20 @@ fun HomeLayout.renameFolder(id: String, name: String): HomeLayout {
     return copy(dock = dock.renamed(), pages = pages.map { it.renamed() })
 }
 
+/**
+ * The folder [id] with its apps in [order], given by key. Anything but the same apps in
+ * another order changes nothing.
+ */
+fun HomeLayout.reorderFolder(id: String, order: List<String>): HomeLayout {
+    fun List<HomeItem>.reordered(): List<HomeItem> = map { item ->
+        if (item !is HomeItem.Folder || item.id != id) return@map item
+        val byKey = item.apps.associateBy { it.key }
+        if (order.size != byKey.size || order.toSet() != byKey.keys) return@map item
+        item.copy(apps = order.map(byKey::getValue))
+    }
+    return copy(dock = dock.reordered(), pages = pages.map { it.reordered() })
+}
+
 /** Whether the app [key] has a place on the home screen (the dock, a page or a folder). */
 fun HomeLayout.holds(key: String): Boolean = (dock + items).any { item -> item.apps().any { it.key == key } }
 

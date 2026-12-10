@@ -207,6 +207,8 @@ fun HomeScreen(
     var divePivot by remember { mutableStateOf(Offset.Unspecified) }
     var launches by remember { mutableIntStateOf(0) }
     var openFolderKey by remember { mutableStateOf<String?>(null) }
+    // An app being carried about inside the open folder, with the order shown meanwhile.
+    var folderDrag by remember { mutableStateOf<FolderDrag?>(null) }
     var lastFolder by remember { mutableStateOf<HomeItem.Folder?>(null) }
     var folderTile by remember { mutableStateOf(Rect.Zero) }
     // The folder stays up until its spring has settled: closing, it dips a little smaller than
@@ -739,7 +741,9 @@ fun HomeScreen(
                     }
 
                     override fun onHold(position: Offset, touched: Touched?): HoldAnswer {
-                        if (menu.target > 0f || session.dragged != null || stress) return HoldAnswer.Ignore
+                        if (menu.target > 0f || session.dragged != null || folderDrag != null || stress) {
+                            return HoldAnswer.Ignore
+                        }
                         // In edit mode an icon follows the finger as soon as it moves, and a
                         // tap still reaches whatever was tapped.
                         if (session.editing) return if (touched != null) HoldAnswer.Arm else HoldAnswer.Ignore
@@ -766,8 +770,16 @@ fun HomeScreen(
                     override fun onDragStart(touched: Touched, position: Offset) {
                         closeMenu()
                         startEditing()
-                        if (touched.inFolder) closeFolder()
-                        session.begin(touched.item, layout, pageShape)
+                        val open = liveFolder as? HomeItem.Folder
+                        val app = (touched.item as? HomeItem.App)?.entry
+                        if (touched.inFolder && open != null && app != null) {
+                            // Inside the folder it is only put in another place; the pages
+                            // come into it when it is carried out of the panel.
+                            folderDrag = FolderDrag(open.id, app, open.apps, held = true)
+                        } else {
+                            if (touched.inFolder) closeFolder()
+                            session.begin(touched.item, layout, pageShape)
+                        }
                         grab = touched.center - position
                         dragX.snapTo(touched.center.x)
                         dragY.snapTo(touched.center.y)
@@ -779,9 +791,41 @@ fun HomeScreen(
                     override fun onDrag(position: Offset) {
                         dragX.snapTo(position.x + grab.x)
                         dragY.snapTo(position.y + grab.y)
+                        val moving = folderDrag?.takeIf { it.held } ?: return
+                        val panel = folderPanelRect(glass.rootSize, density)
+                        if (!panel.inflate(slack).contains(position)) {
+                            // Carried out of the folder: from here on, an icon over the pages.
+                            folderDrag = null
+                            closeFolder()
+                            session.begin(HomeItem.App(moving.app), layout, pageShape)
+                            return
+                        }
+                        val from = moving.order.indexOfFirst { it.key == moving.app.key }
+                        val to = folderSlotNear(
+                            Offset(dragX.value, dragY.value),
+                            glass.rootSize,
+                            moving.order.size,
+                            density,
+                        )
+                        if (from >= 0 && to != from) {
+                            folderDrag =
+                                moving.copy(order = moving.order.toMutableList().apply { add(to, removeAt(from)) })
+                            haptics.tick()
+                        }
                     }
 
                     override fun onDragEnd(velocity: Offset) {
+                        val moving = folderDrag
+                        if (moving != null) {
+                            if (viewModel.reorderFolder(moving.folderId, moving.order.map { it.key })) haptics.confirm()
+                            folderDrag = moving.copy(held = false)
+                            lift.animateTo(0f)
+                            val place = moving.order.indexOfFirst { it.key == moving.app.key }.coerceAtLeast(0)
+                            val home = folderSlotCenter(place, glass.rootSize, density)
+                            dragX.animateTo(home.x, initialVelocity = velocity.x)
+                            dragY.animateTo(home.y, initialVelocity = velocity.y, onSettled = { folderDrag = null })
+                            return
+                        }
                         val item = session.dragged ?: return
                         val drop = session.drop()
                         if (drop.changed) {
@@ -1019,6 +1063,8 @@ fun HomeScreen(
                             tileBounds = folderTile,
                             folder = shownFolder,
                             launchEnabled = !session.editing,
+                            order = folderDrag?.takeIf { it.folderId == shownFolder.id }?.order,
+                            airborne = { folderDrag?.app?.key },
                             onRename = { viewModel.renameFolder(shownFolder.id, it) },
                             onDismiss = closeFolder,
                             // Caught on its way down, the folder opens again from where it is.
@@ -1042,7 +1088,7 @@ fun HomeScreen(
                         )
                     }
 
-                    val airborne = session.dragged
+                    val airborne = session.dragged ?: folderDrag?.let { HomeItem.App(it.app) }
                     if (airborne != null) DragOverlay(airborne, dragX, dragY, lift, sink)
 
                     val menuFor = menuTarget
@@ -1243,6 +1289,14 @@ fun HomeScreen(
         }
     }
 }
+
+/**
+ * An app carried about inside the open folder.
+ *
+ * @param order the folder's apps as shown while it is carried: the others make room for it.
+ * @param held false once the finger is up and the icon is only flying to its place.
+ */
+private data class FolderDrag(val folderId: String, val app: AppEntry, val order: List<AppEntry>, val held: Boolean)
 
 private fun Rect.toAndroidRect() =
     android.graphics.Rect(left.roundToInt(), top.roundToInt(), right.roundToInt(), bottom.roundToInt())

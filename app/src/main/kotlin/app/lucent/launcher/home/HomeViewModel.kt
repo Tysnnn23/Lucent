@@ -304,6 +304,14 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     fun renameFolder(id: String, name: String) = commitLayout(layout.value.renameFolder(id, name))
 
+    /** Puts the apps of the folder [id] in [order]; false when that is the order they had. */
+    fun reorderFolder(id: String, order: List<String>): Boolean {
+        val reordered = layout.value.reorderFolder(id, order)
+        if (reordered == layout.value) return false
+        commitLayout(reordered)
+        return true
+    }
+
     /** An identity no folder of this layout has. */
     fun newFolderId(): String {
         val taken = layout.value.let {
