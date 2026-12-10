@@ -12,8 +12,8 @@
     <string name="quality_full">Complet</string>
     <string name="quality_no_refraction">Allégé</string>
     <string name="quality_static">Statique</string>
-    <string name="quality_full_description">Flou en direct, réfraction des bords et reflet spéculaire</string>
-    <string name="quality_no_refraction_description">Flou en direct sans réfraction</string>
+    <string name="quality_full_description">Tout en direct ; le bord du verre courbe et décompose la lumière</string>
+    <string name="quality_no_refraction_description">Dock et feuilles en direct, avec leur lentille ; le verre des pages calculé une fois</string>
     <string name="quality_static_description">Flou du fond d\'écran calculé une seule fois</string>
     <string name="quality_active">Actif : %1$s</string>
 

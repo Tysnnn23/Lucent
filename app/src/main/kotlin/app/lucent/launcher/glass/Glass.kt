@@ -100,6 +100,9 @@ class GlassEnvironment internal constructor(
     fun prefersLightContent(role: GlassRole): Boolean =
         Luminance.prefersLightContent(Luminance.ofSurface(wallpaperLuminance, spec(role)))
 
+    /** True when glass set in the pages should draw [staticImage] while floating glass stays live. */
+    val frozenInPages by derivedStateOf { quality == GlassQuality.Lite && staticImage != null }
+
     /** True when surfaces should draw [staticImage] instead of sampling live content. */
     val useStaticBackdrop by derivedStateOf {
         (settings.reduceTransparency || quality == GlassQuality.Static) && staticImage != null
@@ -107,13 +110,13 @@ class GlassEnvironment internal constructor(
 
     private val specs = GlassRole.entries.map { role ->
         derivedStateOf {
-            // Until the static image exists the cheapest live tier stands in for it.
-            val effective = if (quality == GlassQuality.Static && staticImage == null) {
-                GlassQuality.NoRefraction
+            if (quality == GlassQuality.Static && staticImage == null) {
+                // Until the static image exists a live blur stands in for it, without the
+                // lens: a tier chosen to spare the phone must not start by compiling a shader.
+                glassSpec(settings, GlassQuality.Lite, dark, role).withoutLens()
             } else {
-                quality
+                glassSpec(settings, quality, dark, role)
             }
-            glassSpec(settings, effective, dark, role)
         }
     }
 
@@ -210,15 +213,22 @@ fun Modifier.glass(
     val decor = remember { GlassDecor() }
     val backdrop = when {
         environment.useStaticBackdrop -> environment.staticBackdrop
+
         source == GlassSource.Content -> environment.contentBackdrop
+
+        // On the lighter tier, glass that is part of a page looks at the wallpaper blurred
+        // once: a page can hold many such pieces, and each would blur its own on every frame.
+        environment.frozenInPages -> environment.staticBackdrop
+
         else -> environment.wallpaperBackdrop
     }
+    val live = backdrop !== environment.staticBackdrop
     val surface = drawBackdrop(
         backdrop = backdrop,
         shape = shape,
         effects = {
             val spec = environment.spec(role)
-            if (!spec.static) {
+            if (live && !spec.static) {
                 colorControls(brightness = spec.brightness, saturation = spec.saturation)
                 blur(spec.blurRadiusDp.dp.toPx())
                 if (spec.refractionHeightDp > 0f) {

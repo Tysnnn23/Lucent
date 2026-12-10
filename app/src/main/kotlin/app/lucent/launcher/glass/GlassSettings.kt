@@ -2,11 +2,15 @@ package app.lucent.launcher.glass
 
 /** Rendering tiers, from most to least expensive. */
 enum class GlassQuality {
-    /** Live backdrop: saturation, blur, edge refraction, specular rim, shadow. */
+    /** Every surface looks through to what is behind it, live, and its rim splits the light. */
     Full,
 
-    /** Live backdrop without the refraction shader. */
-    NoRefraction,
+    /**
+     * Glass that floats above the screen (dock, sheets, menus) stays live and keeps its lens,
+     * without splitting the light. Glass that is part of a page, of which there can be many
+     * pieces, shows the wallpaper blurred once: that is where the saving is.
+     */
+    Lite,
 
     /** No per-frame backdrop work: a wallpaper blur computed once is reused everywhere. */
     Static,
@@ -21,14 +25,14 @@ enum class GlassQuality {
 enum class QualityMode {
     Auto,
     Full,
-    NoRefraction,
+    Lite,
     Static,
     ;
 
     fun fixedQuality(): GlassQuality? = when (this) {
         Auto -> null
         Full -> GlassQuality.Full
-        NoRefraction -> GlassQuality.NoRefraction
+        Lite -> GlassQuality.Lite
         Static -> GlassQuality.Static
     }
 }

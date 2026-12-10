@@ -27,6 +27,10 @@ data class GlassSpec(
     val shadowAlpha: Float,
 )
 
+/** The same glass with a flat rim: nothing is bent, split, lit or shaded there. */
+fun GlassSpec.withoutLens(): GlassSpec =
+    copy(refractionHeightDp = 0f, refractionAmountDp = 0f, dispersion = 0f, edgeGlow = 0f, edgeShade = 0f)
+
 private fun lerp(start: Float, stop: Float, fraction: Float): Float = start + (stop - start) * fraction
 
 /**
@@ -72,7 +76,8 @@ fun glassSpec(settings: GlassSettings, quality: GlassQuality, dark: Boolean, rol
     val veil = t * t
 
     val static = quality == GlassQuality.Static
-    val refract = quality == GlassQuality.Full
+    val refract = !static
+    val disperse = quality == GlassQuality.Full
 
     return GlassSpec(
         static = static,
@@ -87,7 +92,7 @@ fun glassSpec(settings: GlassSettings, quality: GlassQuality, dark: Boolean, rol
         brightness = (if (dark) -0.05f else 0.04f) * frost,
         refractionHeightDp = if (refract) lerp(22f, 15f, t) * thickness else 0f,
         refractionAmountDp = if (refract) lerp(30f, 17f, t) * thickness else 0f,
-        dispersion = if (refract) lerp(0.09f, 0.05f, t) else 0f,
+        dispersion = if (disperse) lerp(0.09f, 0.05f, t) else 0f,
         edgeGlow = if (refract) lerp(0.3f, 0.16f, t) else 0f,
         edgeShade = if (refract) lerp(0.3f, 0.14f, t) else 0f,
         tintLuminance = tintLuminance,

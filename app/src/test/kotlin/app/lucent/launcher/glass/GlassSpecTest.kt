@@ -56,21 +56,33 @@ class GlassSpecTest {
     }
 
     @Test
-    fun `only the full tier refracts`() {
-        assertTrue(spec(0.3f, GlassQuality.Full).refractionHeightDp > 0f)
-        assertEquals(0f, spec(0.3f, GlassQuality.NoRefraction).refractionHeightDp)
-        assertEquals(0f, spec(0.3f, GlassQuality.NoRefraction).refractionAmountDp)
-        assertFalse(spec(0.3f, GlassQuality.NoRefraction).static)
-        // What the curved rim does to light comes and goes with it.
+    fun `both live tiers keep the lens, and only the full one splits the light`() {
         val full = spec(0.3f, GlassQuality.Full)
-        val lite = spec(0.3f, GlassQuality.NoRefraction)
-        assertTrue(full.dispersion > 0f && full.edgeGlow > 0f && full.edgeShade > 0f)
-        assertEquals(0f, lite.dispersion + lite.edgeGlow + lite.edgeShade)
+        val lite = spec(0.3f, GlassQuality.Lite)
+        assertFalse(lite.static)
+        assertEquals(full.refractionHeightDp, lite.refractionHeightDp)
+        assertEquals(full.refractionAmountDp, lite.refractionAmountDp)
+        assertTrue(lite.refractionHeightDp > 0f && lite.edgeGlow > 0f && lite.edgeShade > 0f)
+        assertTrue(full.dispersion > 0f)
+        assertEquals(0f, lite.dispersion)
+    }
+
+    @Test
+    fun `glass without its lens keeps everything else`() {
+        val lite = spec(0.3f, GlassQuality.Lite)
+        val flat = lite.withoutLens()
+        assertEquals(
+            0f,
+            flat.refractionHeightDp + flat.refractionAmountDp + flat.dispersion + flat.edgeGlow + flat.edgeShade,
+        )
+        assertEquals(lite.blurRadiusDp, flat.blurRadiusDp)
+        assertEquals(lite.tintAlpha, flat.tintAlpha)
+        assertEquals(lite.highlightAlpha, flat.highlightAlpha)
     }
 
     @Test
     fun `the static tier does no live work and compensates with tint`() {
-        val live = spec(0.3f, GlassQuality.NoRefraction)
+        val live = spec(0.3f, GlassQuality.Lite)
         val static = spec(0.3f, GlassQuality.Static)
         assertTrue(static.static)
         assertEquals(0f, static.blurRadiusDp)

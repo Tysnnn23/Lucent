@@ -82,7 +82,7 @@ private const val ACTIVE_FPS_THRESHOLD = 10
 private fun qualityName(quality: GlassQuality): String = stringResource(
     when (quality) {
         GlassQuality.Full -> R.string.quality_full
-        GlassQuality.NoRefraction -> R.string.quality_no_refraction
+        GlassQuality.Lite -> R.string.quality_no_refraction
         GlassQuality.Static -> R.string.quality_static
     },
 )
@@ -209,7 +209,7 @@ internal fun ControlPanel(
                 val description = stringResource(
                     when (activeQuality) {
                         GlassQuality.Full -> R.string.quality_full_description
-                        GlassQuality.NoRefraction -> R.string.quality_no_refraction_description
+                        GlassQuality.Lite -> R.string.quality_no_refraction_description
                         GlassQuality.Static -> R.string.quality_static_description
                     },
                 )

@@ -81,9 +81,7 @@ class SettingsStore(context: Context) {
             glass = GlassSettings(
                 transparency = (prefs[Keys.TRANSPARENCY] ?: GlassSettings.DEFAULT_TRANSPARENCY).coerceIn(0f, 1f),
                 reduceTransparency = prefs[Keys.REDUCE_TRANSPARENCY] ?: false,
-                qualityMode = prefs[Keys.QUALITY_MODE]
-                    ?.let { name -> QualityMode.entries.firstOrNull { it.name == name } }
-                    ?: QualityMode.Auto,
+                qualityMode = prefs[Keys.QUALITY_MODE]?.let(::qualityModeNamed) ?: QualityMode.Auto,
             ),
             wallpaper = Wallpaper.fromId(prefs[Keys.WALLPAPER]),
             grid = GridSettings(
@@ -161,3 +159,9 @@ class SettingsStore(context: Context) {
         val CONCEALED_APPS = stringSetPreferencesKey("concealed_apps")
     }
 }
+
+/** The mode stored under [name]. The lighter tier went by another name in earlier versions. */
+private fun qualityModeNamed(name: String): QualityMode? =
+    if (name == LEGACY_LITE) QualityMode.Lite else QualityMode.entries.firstOrNull { it.name == name }
+
+private const val LEGACY_LITE = "NoRefraction"

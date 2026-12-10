@@ -14,8 +14,8 @@
     <string name="quality_full">Full</string>
     <string name="quality_no_refraction">Lite</string>
     <string name="quality_static">Static</string>
-    <string name="quality_full_description">Live blur, edge refraction and specular rim</string>
-    <string name="quality_no_refraction_description">Live blur without refraction</string>
+    <string name="quality_full_description">Everything live; the rim of the glass bends and splits the light</string>
+    <string name="quality_no_refraction_description">Dock and sheets live, with their lens; glass in the pages computed once</string>
     <string name="quality_static_description">Wallpaper blur computed once</string>
     <string name="quality_active">Active: %1$s</string>
 
